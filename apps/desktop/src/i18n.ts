@@ -1,4 +1,5 @@
 const en = {
+  clipboardBatch:'Add from clipboard', clipboardEmpty:'Copy one or more direct HTTP(S) links first.', clipboardUnreadable:'Could not read text from the clipboard.',
   multiInternet:'Multi-internet downloads', multiInternetHint:'Download parts of the same file over two or more connections. The server must support byte ranges and provide a strong ETag.',
   connection:'Internet connection', automaticConnection:'System default', pickMulti:'Choose 2–8 distinct connections', refreshAdapters:'Refresh connections', adaptersUnavailable:'Could not list network connections.', noAdapters:'No connected adapters found.', chosenNetwork:'Download network',
   runAtStartup:'Run at startup', startupHint:'Open NDM minimized when you sign in.', startupFailed:'Could not update the startup setting.',
@@ -42,6 +43,7 @@ const en = {
 } as const;
 type Key = keyof typeof en;
 const fa: Record<Key,string> = {
+  clipboardBatch:'افزودن از کلیپ‌بورد', clipboardEmpty:'ابتدا یک یا چند لینک مستقیم HTTP یا HTTPS را کپی کنید.', clipboardUnreadable:'خواندن متن از کلیپ‌بورد ممکن نبود.',
   multiInternet:'دانلود چنداینترنتی', multiInternetHint:'بخش‌های یک فایل را از دو یا چند اتصال بگیرید. سرور باید از درخواست محدودهٔ بایت پشتیبانی کند و ETag معتبر بدهد.',
   connection:'اتصال اینترنت', automaticConnection:'پیش‌فرض سیستم', pickMulti:'۲ تا ۸ اتصال متفاوت انتخاب کنید', refreshAdapters:'به‌روزرسانی اتصال‌ها', adaptersUnavailable:'فهرست اتصال‌های شبکه در دسترس نیست.', noAdapters:'اتصال فعالی پیدا نشد.', chosenNetwork:'شبکهٔ دانلود',
   runAtStartup:'اجرا هنگام ورود به سیستم', startupHint:'NDM هنگام ورود به سیستم به‌صورت کمینه باز شود.', startupFailed:'تغییر تنظیم اجرای خودکار ممکن نبود.',

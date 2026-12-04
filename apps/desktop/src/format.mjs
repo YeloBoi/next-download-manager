@@ -22,3 +22,19 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 export function parseLinks(value) { return value.split(/\r?\n/).map(s => s.trim()).filter(Boolean); }
+
+export function clipboardLinks(value) {
+  const urls = new Set();
+  for (const token of value.trim().split(/\s+/)) {
+    if (!/^https?:\/\//i.test(token)) continue;
+    try {
+      const url = new URL(token);
+      if (url.username || url.password) continue;
+      urls.add(url.href);
+      if (urls.size > 100) break;
+    } catch {
+      // The clipboard can include ordinary text and malformed links.
+    }
+  }
+  return [...urls];
+}

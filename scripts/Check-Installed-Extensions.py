@@ -236,11 +236,14 @@ with tempfile.TemporaryDirectory(prefix='ndm-extensions-', ignore_cleanup_errors
         stop_desktop(force=True)
         subprocess.run(['taskkill', '/im', 'ndm-native-host.exe', '/f'], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=15, check=False)
-        subprocess.run([str(install / 'uninstall.exe'), '/S'], timeout=60, check=True)
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-            try:
-                winreg.QueryValueEx(key, 'NDM')
-            except FileNotFoundError:
-                pass
-            else:
-                raise AssertionError('Uninstall retained the NDM startup entry')
+        # _?= runs NSIS in place so the process handle belongs to the real uninstaller.
+        uninstall = install / 'uninstall.exe'
+        subprocess.run(f'"{uninstall}" /S _?={install}', timeout=60, check=True)
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        try:
+            winreg.QueryValueEx(key, 'NDM')
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError('Uninstall retained the NDM startup entry')

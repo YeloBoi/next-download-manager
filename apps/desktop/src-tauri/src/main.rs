@@ -164,6 +164,20 @@ async fn open_download(
 }
 
 #[tauri::command]
+async fn clipboard_text() -> Result<String, String> {
+    tokio::task::spawn_blocking(|| {
+        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+        let text = clipboard.get_text().map_err(|e| e.to_string())?;
+        if text.len() > 1024 * 1024 {
+            return Err("Clipboard text must be smaller than 1 MiB.".into());
+        }
+        Ok(text)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn import_links(app: tauri::AppHandle) -> Result<Vec<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let path = app
@@ -252,6 +266,7 @@ fn main() {
             command,
             open_download,
             import_links,
+            clipboard_text,
             export_links,
             browser_connection,
             extension_guide,

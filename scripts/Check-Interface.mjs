@@ -70,6 +70,7 @@ try {
         window.ndmInvocations.push([command,args]);
         if(command==='browser_connection')return {...window.ndmTestConnection};
         if(command==='snapshot'||command==='command')return {downloads:[],running:false,draining:false,settings:{directory:'C:\\Downloads',language:'en',theme:'dark',compact:false,concurrent_downloads:1,connections_per_file:1,global_connections:16,host_connections:8,speed_limit:0,resume_on_launch:false,stop_on_error:false,schedule_enabled:false,schedule_start:0,schedule_end:0,close_to_tray:false,confirmless_add:false}};
+        if(command==='clipboard_text')return 'https://example.com/a.zip\nhttps://example.com/b.zip\nhttps://example.com/a.zip';
         if(command==='startup_enabled')return startupEnabled;
         if(command==='set_startup'){startupEnabled=args.enabled;return;}
         if(command==='network_adapters')return [
@@ -116,6 +117,13 @@ try {
   await desktop.getByRole('button',{name:'Add to queue',exact:true}).click();
   await desktop.locator('#add-dialog').waitFor({state:'hidden'});
   assert.deepEqual((await lastDownload()).network,{mode:'multi',adapters:['wifi','ethernet']});
+  await desktop.locator('[data-filter="all"]').click();
+  await desktop.getByRole('button',{name:'Add from clipboard',exact:true}).click();
+  await desktop.locator('#add-dialog').waitFor({state:'visible'});
+  assert.equal(await desktop.locator('#add-dialog [name="urls"]').inputValue(),'https://example.com/a.zip\nhttps://example.com/b.zip');
+  assert.deepEqual((await lastDownload()).network,{mode:'multi',adapters:['wifi','ethernet']});
+  await desktop.locator('#add-dialog [data-action="close-add"]').first().click();
+
 
   await desktop.locator('[data-action="check-browser"]:enabled').waitFor();
   await desktop.evaluate(()=>{window.ndmTestConnection={seen:true,connected:true};});
@@ -145,7 +153,7 @@ try {
   await desktop.locator('#browser-connection').waitFor({state:'hidden'});
   await desktop.close();
   assert.deepEqual(errors,[],'UI must not raise runtime errors');
-  console.log('UI smoke checks passed: assets, rounded frame, English/Persian, theme, dialog, 3 viewport widths, browser connection, interface selection, multi-internet, and startup toggle.');
+  console.log('UI smoke checks passed: assets, rounded frame, English/Persian, theme, dialog, 3 viewport widths, browser connection, interface selection, multi-internet, clipboard batch, and startup toggle.');
 } finally {
   await browser?.close();
   server.kill();

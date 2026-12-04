@@ -37,7 +37,7 @@ See [macOS build and release instructions](docs/MACOS.md).
 ## Use
 
 Add an HTTP(S) direct file URL, review the file and suggested destination, then select **Download now**
-or **Add to queue**. Add multiple URLs one per line. The default queue is FIFO
+or **Add to queue**. Add multiple URLs one per line, or use **Add from clipboard** to review a copied batch. The default queue is FIFO
 with one file and one connection. Settings control concurrent files, connections
 per file, host/global ceilings, speed, recovery and a local-time schedule.
 

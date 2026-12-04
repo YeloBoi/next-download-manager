@@ -1,3 +1,7 @@
+# NDM 0.1.0-alpha.18 — Clipboard batches
+
+- Add a clipboard button that collects direct HTTP(S) links, removes duplicates, and opens the batch for review before adding it to the queue.
+
 # NDM 0.1.0-alpha.17 — Desktop process identification
 
 - Give the desktop executable a project-specific name to prevent other applications, including Discord, from identifying NDM as an unrelated game.

@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { createElement, ArrowDownToLine, Plus, Layers, Play, Pause, Square, Search, Settings as Gear, FolderOpen, Check, CircleAlert, Clock, ChevronDown, X, MoreHorizontal, ArrowUp, ArrowDown, File, Link, Menu, RotateCcw, Trash2, Copy, ListOrdered, Minus, Maximize2, Minimize2 } from 'lucide';
-import { bytes, percent, eta, escapeHtml as e, parseLinks } from './format.mjs';
+import { bytes, percent, eta, escapeHtml as e, parseLinks, clipboardLinks } from './format.mjs';
 import { translator, type Key } from './i18n';
 import type { Download, NetworkAdapter, NetworkSelection, Settings, Snapshot, Status } from './types';
 import { companionUI } from './companion-ui';
@@ -117,7 +117,7 @@ document.addEventListener('click',async event=>{
 });
 
 function downloadsMarkup() {
-  return `<div class="title-row"><div><h1>${e(t(filter as Key))}</h1><p>${e(t(filter==='multiInternet'?'multiInternetHint':'subtitle'))}</p></div><div class="title-actions">${button('multiple','multiple','layers')}${button('add','add','plus','class="primary"')}</div></div>
+  return `<div class="title-row"><div><h1>${e(t(filter as Key))}</h1><p>${e(t(filter==='multiInternet'?'multiInternetHint':'subtitle'))}</p></div><div class="title-actions">${button('multiple','multiple','layers')}${button('clipboard-add','clipboardBatch','copy',!native?'disabled':'')}${button('add','add','plus','class="primary"')}</div></div>
     ${!native?`<div class="preview-notice">${icon('error')}${e(t('webPreview'))}</div>`:''}
     <div class="toolbar"><div class="queue-controls">${button('toggle-queue',state.running?'pauseQueue':'start',state.running?'pause':'play',!native?'disabled':'')}
       <button data-action="queue-menu" class="icon-button" aria-label="${e(t('tools'))}" aria-haspopup="menu">${icon('down')}</button>
@@ -474,6 +474,17 @@ document.addEventListener('click',async event=>{
   try {
     if(action.startsWith('feature-'))await features.handle(action,target.closest<HTMLElement>('[data-action]')!);
     else if(action==='add'||action==='multiple')showAdd(action==='multiple');
+    else if(action==='clipboard-add'){
+      const control=target.closest<HTMLButtonElement>('button')!;
+      control.disabled=true;
+      try{
+        const urls=clipboardLinks(await invoke<string>('clipboard_text'));
+        if(!urls.length)toast(t('clipboardEmpty'));
+        else if(!validUrls(urls))toast(t('invalidLinks'));
+        else if(control.isConnected&&!document.querySelector('dialog[open]'))showAdd(urls.length>1,urls);
+      }catch(error){toast(t('clipboardUnreadable')+' '+String(error));}
+      finally{control.disabled=false;}
+    }
     else if(action==='extension-guide')await invoke('extension_guide');
     else if(action==='check-browser')await checkBrowser(true);
     else if(action==='close-add')document.querySelector<HTMLDialogElement>('#add-dialog')!.close();

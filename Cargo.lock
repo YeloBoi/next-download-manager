@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-browser-bridge"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "dirs 6.0.0",
  "ndm-core",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-core"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "axum",
  "fs2",
@@ -2600,7 +2600,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-desktop"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "axum",
  "axum-server",
@@ -2610,6 +2610,7 @@ dependencies = [
  "ndm-browser-bridge",
  "ndm-core",
  "ndm-queue",
+ "plist",
  "qrcode",
  "rcgen",
  "reqwest 0.12.28",
@@ -2633,7 +2634,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-queue"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "axum",
  "chrono",
@@ -2649,7 +2650,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-storage"
-version = "0.1.0-alpha.16"
+version = "0.1.0-alpha.17"
 dependencies = [
  "ndm-core",
  "rusqlite",

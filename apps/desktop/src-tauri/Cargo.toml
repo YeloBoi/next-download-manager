@@ -2,10 +2,10 @@
 name = "ndm-desktop"
 version.workspace = true
 edition.workspace = true
-default-run = "ndm"
+default-run = "yeloboi-next-download-manager"
 
 [[bin]]
-name = "ndm"
+name = "yeloboi-next-download-manager"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -39,6 +39,9 @@ same-file = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Devices_Bluetooth_Rfcomm", "Devices_Radios", "Networking_Sockets", "Storage_Streams"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

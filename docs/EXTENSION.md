@@ -4,7 +4,7 @@
 
 Install the current NDM desktop app and open it once. The Windows installer
 registers the native host for your current user. For the Windows portable ZIP,
-open `ndm.exe` with `ndm-native-host.exe` beside it. On macOS, drag `NDM.app`
+open `yeloboi-next-download-manager.exe` with `ndm-native-host.exe` beside it. On macOS, drag `NDM.app`
 to Applications and open it there. **Check connection** in NDM repairs native
 host registration.
 

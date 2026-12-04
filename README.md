@@ -24,7 +24,7 @@ The macOS CI artifacts are `ndm-macos-arm64` and `ndm-macos-x64`. Tagged release
 Unsigned alpha binaries may trigger Windows reputation warnings; no code-signing
 certificate is configured. Keep Windows security protections enabled.
 
-Extract the portable ZIP and run `ndm.exe`, or run the per-user installer.
+Extract the portable ZIP and run `yeloboi-next-download-manager.exe`, or run the per-user installer.
 Microsoft Edge WebView2 Runtime is required; the installer can fetch it if missing.
 Portable means the executables are carried together; settings and partial files
 still live in `%LOCALAPPDATA%\NDM`, not beside the executable.

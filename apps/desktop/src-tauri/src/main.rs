@@ -87,6 +87,33 @@ fn extension_guide(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+fn migrate_startup_path(app: &tauri::AppHandle) {
+    let (Some(home), Ok(executable)) = (dirs::home_dir(), std::env::current_exe()) else {
+        return;
+    };
+    let Ok(plist) = plist::Value::from_file(home.join("Library/LaunchAgents/NDM.plist")) else {
+        return;
+    };
+    let Some(args) = plist
+        .as_dictionary()
+        .and_then(|dict| dict.get("ProgramArguments"))
+        .and_then(plist::Value::as_array)
+    else {
+        return;
+    };
+    let [path, arg] = args.as_slice() else { return };
+    if path
+        .as_string()
+        .is_some_and(|path| std::path::Path::new(path) == executable.with_file_name("ndm"))
+        && arg.as_string() == Some(STARTUP_ARG)
+    {
+        if let Err(error) = set_startup(app.clone(), true) {
+            eprintln!("Could not migrate NDM startup: {error}");
+        }
+    }
+}
+
 #[tauri::command]
 fn snapshot(manager: State<'_, Manager>) -> Snapshot {
     public_snapshot(manager.snapshot())
@@ -244,6 +271,8 @@ fn main() {
             companion::companion_transfer
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            migrate_startup_path(app.handle());
             if start_minimized {
                 if let Some(window) = app.get_webview_window("main") {
                     window.minimize()?;

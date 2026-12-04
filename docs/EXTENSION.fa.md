@@ -3,7 +3,7 @@
 از [آخرین ریلیز](https://github.com/YeloBoi/next-download-manager/releases/latest)
 **هم برنامه و هم افزونه را به‌روز کنید**. نصاب ویندوز اتصال Chrome، Edge و Firefox
 را برای کاربر فعلی ثبت می‌کند. در نسخهٔ قابل‌حمل، پوشه را کامل استخراج کنید و
-`ndm.exe` را یک‌بار باز کنید؛ فایل `ndm-native-host.exe` باید کنار آن بماند.
+`yeloboi-next-download-manager.exe` را یک‌بار باز کنید؛ فایل `ndm-native-host.exe` باید کنار آن بماند.
 اگر اتصال برقرار نشد، در NDM دکمهٔ **بررسی اتصال** را بزنید.
 
 ## Chrome و Edge

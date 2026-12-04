@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$UrlBase, [Parameter(Mandatory)][string]$ExpectedHash)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This check may run only on an isolated GitHub Windows runner.' }
-$desktopPath = (Resolve-Path '.artifacts/portable/ndm.exe').Path
+$desktopPath = (Resolve-Path '.artifacts/portable/yeloboi-next-download-manager.exe').Path
 $hostPath = (Resolve-Path '.artifacts/portable/ndm-native-host.exe').Path
 ./scripts/Register-NativeHost.ps1 -Browser Firefox -HostPath $hostPath
 $manifestPath = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'NDM/bridge/local.ndm.bridge.firefox.json'
@@ -90,7 +90,7 @@ public sealed class NdmNativeSession : IDisposable {
     }
 }
 '@
-function Get-Desktop { @(Get-Process -Name ndm -ErrorAction SilentlyContinue | Where-Object Path -eq $desktopPath) }
+function Get-Desktop { @(Get-Process -Name yeloboi-next-download-manager -ErrorAction SilentlyContinue | Where-Object Path -eq $desktopPath) }
 function Wait-Until([scriptblock]$Condition, [string]$Description) {
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     do {

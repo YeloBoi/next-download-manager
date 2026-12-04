@@ -26,6 +26,8 @@ FIREFOX_ID = 'ndm@yeloboi.github.io'
 ARTIFACTS = Path('.artifacts').resolve()
 DATA = bytes(range(251)) * 512
 DOWNLOADS = Path(os.environ['USERPROFILE']) / 'Downloads'
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+DESKTOP_EXE = 'yeloboi-next-download-manager.exe'
 STARTUP_LOG = Path(os.environ['LOCALAPPDATA']) / 'NDM' / 'browser-startup-error.log'
 RECEIVED = set()
 
@@ -106,15 +108,15 @@ def verify_file(filename):
 def native_processes():
     processes = subprocess.run(['tasklist', '/fo', 'csv'], capture_output=True, text=True, timeout=10, check=True)
     return [line for line in processes.stdout.splitlines()
-            if line.lower().startswith(('"ndm.exe"', '"ndm-native-host.exe"'))]
+            if line.lower().startswith((f'"{DESKTOP_EXE}"', '"ndm-native-host.exe"'))]
 
 
 def stop_desktop(force=False):
-    args = ['taskkill', '/im', 'ndm.exe']
+    args = ['taskkill', '/im', DESKTOP_EXE]
     subprocess.run(args + (['/f'] if force else []), stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=15, check=False)
     deadline = time.monotonic() + 12
-    while any(line.lower().startswith('"ndm.exe"') for line in native_processes()):
+    while any(line.lower().startswith(f'"{DESKTOP_EXE}"') for line in native_processes()):
         assert time.monotonic() < deadline, 'Desktop did not shut down'
         time.sleep(0.25)
 
@@ -194,9 +196,22 @@ with tempfile.TemporaryDirectory(prefix='ndm-extensions-', ignore_cleanup_errors
     chromium = root / 'chromium'
     with zipfile.ZipFile(chromium_zip) as archive:
         archive.extractall(chromium)
+    # Seed the old executable's login command in this isolated Windows runner.
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        try:
+            winreg.QueryValueEx(key, 'NDM')
+        except FileNotFoundError:
+            winreg.SetValueEx(key, 'NDM', 0, winreg.REG_SZ, f'"{install / "ndm.exe"}" --startup-minimized')
+        else:
+            raise AssertionError('The fixture must not overwrite an existing startup entry')
+
     # NSIS treats the final /D= argument as the entire path, without quotes.
     subprocess.run(f'"{setup}" /S /D={install}', timeout=120, check=True)
     try:
+        assert (install / DESKTOP_EXE).is_file()
+        assert not (install / 'ndm.exe').exists()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            assert winreg.QueryValueEx(key, 'NDM')[0] == f'"{install / DESKTOP_EXE}" --startup-minimized'
         assert_registered(install)
         stop_desktop()
         with socketserver.ThreadingTCPServer(('127.0.0.1', 0), Files) as server:
@@ -222,3 +237,10 @@ with tempfile.TemporaryDirectory(prefix='ndm-extensions-', ignore_cleanup_errors
         subprocess.run(['taskkill', '/im', 'ndm-native-host.exe', '/f'], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=15, check=False)
         subprocess.run([str(install / 'uninstall.exe'), '/S'], timeout=60, check=True)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            try:
+                winreg.QueryValueEx(key, 'NDM')
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError('Uninstall retained the NDM startup entry')

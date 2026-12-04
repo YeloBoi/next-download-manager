@@ -3,6 +3,11 @@ use ndm_browser_bridge::{
     FIREFOX_MANIFEST, MAX_MESSAGE,
 };
 
+#[cfg(windows)]
+const DESKTOP_EXE: &str = "yeloboi-next-download-manager.exe";
+#[cfg(not(any(windows, target_os = "macos")))]
+const DESKTOP_EXE: &str = "yeloboi-next-download-manager";
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -56,7 +61,7 @@ fn reply(response: &Response) -> Result<(), String> {
 async fn relaunch_in_desktop_session() -> Result<(), String> {
     let desktop = std::env::current_exe()
         .map_err(|e| e.to_string())?
-        .with_file_name("ndm.exe");
+        .with_file_name(DESKTOP_EXE);
     let windows = std::env::var_os("SystemRoot").ok_or("Cannot locate Windows.")?;
     let powershell = std::path::Path::new(&windows)
         .join("System32")
@@ -179,7 +184,7 @@ async fn forward(
             command
         };
         #[cfg(not(target_os = "macos"))]
-        let mut command = tokio::process::Command::new(desktop.with_file_name("ndm.exe"));
+        let mut command = tokio::process::Command::new(desktop.with_file_name(DESKTOP_EXE));
         // Firefox kills its native-host job after a one-shot reply; NDM must outlive it.
         #[cfg(windows)]
         if _firefox {

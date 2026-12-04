@@ -26,7 +26,7 @@ try {
 }
 $portable = Join-Path $out 'portable'
 New-Item -ItemType Directory -Path $portable -Force | Out-Null
-Copy-Item target/release/ndm.exe,target/release/ndm-native-host.exe,scripts/Register-NativeHost.ps1,scripts/Unregister-NativeHost.ps1,README.md,THIRD_PARTY_NOTICES.md -Destination $portable
+Copy-Item target/release/yeloboi-next-download-manager.exe,target/release/ndm-native-host.exe,scripts/Register-NativeHost.ps1,scripts/Unregister-NativeHost.ps1,README.md,THIRD_PARTY_NOTICES.md -Destination $portable
 Copy-Item docs -Destination (Join-Path $portable 'docs') -Recurse -Force
 Copy-Item (Join-Path $out 'THIRD_PARTY_LICENSES') -Destination $portable -Recurse -Force
 Compress-Archive -Path "$portable/*" -DestinationPath "$out/NDM-$version-windows-x64-portable.zip" -Force

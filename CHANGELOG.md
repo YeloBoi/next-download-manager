@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.17
+
+- Give the desktop executable a project-specific name to prevent other applications, including Discord, from identifying NDM as an unrelated game.
+
 ## 0.1.0-alpha.16
 
 - Select one network adapter when adding links, or choose System default.

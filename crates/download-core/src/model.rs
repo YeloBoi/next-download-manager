@@ -94,6 +94,8 @@ pub struct Download {
     pub sha256: Option<String>,
     pub expected_sha256: Option<String>,
     #[serde(default)]
+    pub network: crate::NetworkSelection,
+    #[serde(default)]
     pub resume_with_queue: bool,
 }
 

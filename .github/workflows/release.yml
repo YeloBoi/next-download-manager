@@ -111,11 +111,28 @@ jobs:
           name: ndm-firefox-signed
           path: release-files
       - uses: actions/download-artifact@v4
-        if: needs.macos.outputs.signed == 'true'
         with:
-          pattern: ndm-macos-signed-*
+          pattern: ndm-macos-*
           merge-multiple: true
           path: release-files
+      - name: Verify macOS packages and record signing status
+        env:
+          MACOS_SIGNED: ${{ needs.macos.outputs.signed }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 x64; do
+            test -s "release-files/NDM-${GITHUB_REF_NAME#v}-macos-$arch.dmg"
+          done
+          if [[ "$MACOS_SIGNED" != true ]]; then
+            (cd release-files && sha256sum --check --strict SHA256SUMS)
+            printf '\n## macOS distribution\n\nThe Apple Silicon and Intel DMGs are distributed through GitHub without Developer ID signing or notarization. macOS may show a Gatekeeper warning on first open.\n' >> release-files/RELEASE_NOTES.md
+            # Refresh just the notes entry after adding the distribution notice.
+            (
+              cd release-files
+              sed -i -e 's/\r$//' -e '/  RELEASE_NOTES\.md$/d' SHA256SUMS
+              sha256sum RELEASE_NOTES.md >> SHA256SUMS
+            )
+          fi
       - run: node scripts/Release-UpdateFeeds.mjs "$GITHUB_REF_NAME" release-files
       - name: Publish latest release
         env:

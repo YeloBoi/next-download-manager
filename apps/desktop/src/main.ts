@@ -8,7 +8,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { createElement, ArrowDownToLine, Plus, Layers, Play, Pause, Square, Search, Settings as Gear, FolderOpen, Check, CircleAlert, Clock, ChevronDown, X, MoreHorizontal, ArrowUp, ArrowDown, File, Link, Menu, RotateCcw, Trash2, Copy, ListOrdered, Minus, Maximize2, Minimize2 } from 'lucide';
 import { bytes, percent, eta, escapeHtml as e, parseLinks } from './format.mjs';
 import { translator, type Key } from './i18n';
-import type { Download, Settings, Snapshot, Status } from './types';
+import type { Download, NetworkAdapter, NetworkSelection, Settings, Snapshot, Status } from './types';
 import { companionUI } from './companion-ui';
 
 const native = isTauri();
@@ -33,12 +33,16 @@ let browserConnection = { seen:false, connected:false };
 let checkingBrowser = false;
 let toastTimer: ReturnType<typeof setTimeout>;
 const history = new Map<string, { time:number; speed:number }[]>();
-const filters: [string,string][] = [['all','download'],['downloading','play'],['queued','list'],['paused','pause'],['completed','check'],['failed','error']];
+const filters: [string,string][] = [['all','download'],['downloading','play'],['queued','list'],['paused','pause'],['completed','check'],['failed','error'],['multiInternet','layers']];
 
 function button(action:string, label:Key, glyph?:string, attrs='') {
   return `<button type="button" data-action="${action}" ${attrs}>${glyph?icon(glyph):''}<span>${e(t(label))}</span></button>`;
 }
-function countFor(key:string) { return state.downloads.filter(d => key === 'all' || (key === 'downloading' ? active(d) : key === 'paused' ? ['paused','stopped'].includes(d.status) : d.status === key)).length; }
+function matchesFilter(d:Download,key:string) {
+  if(key==='multiInternet')return d.network?.mode==='multi';
+  return key==='all' || (key==='downloading'?active(d):key==='paused'?['paused','stopped'].includes(d.status):d.status===key);
+}
+function countFor(key:string) { return state.downloads.filter(d=>matchesFilter(d,key)).length; }
 function active(d:Download) { return ['connecting','downloading'].includes(d.status); }
 function displayName(d:Download) { return d.name || t('newDownload'); }
 function queueLabel():Key { return state.draining ? 'queueDraining' : state.running ? 'queueRunning' : 'queuePaused'; }
@@ -113,7 +117,7 @@ document.addEventListener('click',async event=>{
 });
 
 function downloadsMarkup() {
-  return `<div class="title-row"><div><h1>${e(t(filter as Key))}</h1><p>${e(t('subtitle'))}</p></div><div class="title-actions">${button('multiple','multiple','layers')}${button('add','add','plus','class="primary"')}</div></div>
+  return `<div class="title-row"><div><h1>${e(t(filter as Key))}</h1><p>${e(t(filter==='multiInternet'?'multiInternetHint':'subtitle'))}</p></div><div class="title-actions">${button('multiple','multiple','layers')}${button('add','add','plus','class="primary"')}</div></div>
     ${!native?`<div class="preview-notice">${icon('error')}${e(t('webPreview'))}</div>`:''}
     <div class="toolbar"><div class="queue-controls">${button('toggle-queue',state.running?'pauseQueue':'start',state.running?'pause':'play',!native?'disabled':'')}
       <button data-action="queue-menu" class="icon-button" aria-label="${e(t('tools'))}" aria-haspopup="menu">${icon('down')}</button>
@@ -126,14 +130,20 @@ function downloadsMarkup() {
     </section><aside id="details" class="details-panel" aria-label="${e(t('details'))}"></aside></div>`;
 }
 
-function visible() { return state.downloads.filter(d => (filter==='all' || (filter==='downloading'?active(d):filter==='paused'?['paused','stopped'].includes(d.status):d.status===filter)) && `${d.name} ${d.url}`.toLowerCase().includes(search.toLowerCase())); }
+function visible() {
+  const query=search.toLowerCase();
+  return state.downloads.filter(d=>matchesFilter(d,filter)&&(!query||`${d.name} ${d.url}`.toLowerCase().includes(query)));
+}
 function totalSpeed() { return state.downloads.reduce((sum,d)=>sum+(active(d)?d.speed:0),0); }
 function summary() { return `${state.downloads.filter(active).length} ${t('active')}<span class="summary-dot">·</span>${countFor('queued')} ${t('waiting')}`; }
 
 function updateList() {
   if (settingsView) return;
   const items = visible();
-  const current = new Set(state.downloads.map(d=>d.id)); selected = new Set([...selected].filter(id=>current.has(id)));
+  if(selected.size){
+    const current=new Set(state.downloads.map(d=>d.id));
+    selected=new Set([...selected].filter(id=>current.has(id)));
+  }
   document.querySelector('#list-count')!.textContent = `${items.length} ${t('count')}`;
   document.querySelector('#download-rows')!.innerHTML = items.map(d => {
     const progress = percent(d);
@@ -170,7 +180,7 @@ function updateDetails() {
     <div class="detail-progress"><div><span>${e(t('transferred'))}</span><strong dir="ltr">${progress===null?'—':progress.toFixed(1)+'%'}</strong></div><div class="progress-track"><span style="width:${progress??0}%"></span></div><small dir="ltr">${bytes(d.downloaded)} / ${bytes(d.total)}</small></div>
     <div class="detail-actions">${button(active(d)?'item-pause':'item-resume',active(d)?'pause':'resume',active(d)?'pause':'play',d.status==='completed'?'disabled':'')}${button('item-reveal','reveal','folder',d.path?'':'disabled')}</div>
     <section class="speed-chart"><h3>${e(t('chart'))}</h3><svg viewBox="0 0 264 132" role="img" aria-label="${e(t('chart'))}"><path class="chart-grid" d="M42 34H252M42 71H252M42 108H252"/><text x="0" y="38">${bytes(max)}</text><text x="0" y="112">0 B/s</text><polyline class="chart-line" points="${points}"/><text x="42" y="128">−60s</text><text x="222" y="128">0s</text></svg></section>
-    <dl class="metadata"><dt>${e(t('source'))}</dt><dd dir="ltr">${e(d.url)}</dd><dt>${e(t('path'))}</dt><dd dir="ltr">${e(d.path||d.directory)}</dd><dt>${e(t('connections'))}</dt><dd dir="ltr">${d.connections||'—'}</dd><dt>${e(t('resumable'))}</dt><dd>${e(t(d.connections?d.resumable?'yes':'no':'unknown'))}</dd><dt>${e(t('sha256'))}</dt><dd dir="ltr" class="hash">${e(d.sha256||'—')}</dd></dl>
+    <dl class="metadata"><dt>${e(t('source'))}</dt><dd dir="ltr">${e(d.url)}</dd><dt>${e(t('path'))}</dt><dd dir="ltr">${e(d.path||d.directory)}</dd><dt>${e(t('connections'))}</dt><dd dir="ltr">${d.connections||'—'}</dd><dt>${e(t('chosenNetwork'))}</dt><dd>${e(t(d.network?.mode==='multi'?'multiInternet':d.network?.mode==='single'?'connection':'automaticConnection'))}</dd><dt>${e(t('resumable'))}</dt><dd>${e(t(d.connections?d.resumable?'yes':'no':'unknown'))}</dd><dt>${e(t('sha256'))}</dt><dd dir="ltr" class="hash">${e(d.sha256||'—')}</dd></dl>
     ${d.error?`<div class="error-panel" role="status"><strong>${icon('error')}${e(t('error'))}</strong><p>${e(d.error)}</p>${button('item-resume','resume','retry')}</div>`:''}
     ${button('item-copy','copy','copy',d.path?'class="text-button"':'class="text-button" disabled')}`;
 }
@@ -185,7 +195,7 @@ function settingsMarkup() {
     ${section('general','generalHint',`<div class="field-grid"><label class="field"><span>${e(t('language'))}</span><select name="language"><option value="en" ${s.language==='en'?'selected':''}>English</option><option value="fa" ${s.language==='fa'?'selected':''}>فارسی</option></select></label><label class="field"><span>${e(t('theme'))}</span><select name="theme">${['dark','light','system'].map(theme=>`<option value="${theme}" ${s.theme===theme?'selected':''}>${e(t(theme as Key))}</option>`).join('')}</select></label></div>${toggle('compact','compact',s.compact)}`)}
     ${section('destination','destinationHint',`<label class="field"><span>${e(t('folder'))}</span><div class="joined"><input name="directory" value="${e(s.directory)}" dir="ltr" required>${button('browse-settings','browse','folder')}</div></label>${toggle('confirmless_add','confirmLess',s.confirmless_add)}`)}
     ${section('network','networkHint',`<div class="field-grid">${field('concurrent_downloads','concurrent','number',s.concurrent_downloads,'min="1" max="8" required')}${field('connections_per_file','perFile','number',s.connections_per_file,'min="1" max="8" required')}${field('global_connections','global','number',s.global_connections,'min="1" max="64" required')}${field('host_connections','perHost','number',s.host_connections,'min="1" max="32" required')}</div>${field('speed_limit','limit','number',s.speed_limit/1024,'min="0" step="1" required')}<label class="field"><span>${e(t('profile'))}</span><select name="profile"><option value="-1">—</option><option value="0">${e(t('unlimited'))}</option><option value="1024">${e(t('work'))}</option><option value="256">${e(t('gaming'))}</option></select></label>`)}
-    ${section('recovery','recoveryHint',`${toggle('resume_on_launch','autoResume',s.resume_on_launch)}${toggle('stop_on_error','stopError',s.stop_on_error)}${toggle('close_to_tray','tray',s.close_to_tray)}`)}
+    ${section('recovery','recoveryHint',`${toggle('resume_on_launch','autoResume',s.resume_on_launch)}${toggle('stop_on_error','stopError',s.stop_on_error)}${toggle('close_to_tray','tray',s.close_to_tray)}<label class="toggle-row"><span>${e(t('runAtStartup'))}<small class="startup-hint">${e(t('startupHint'))}</small></span><input type="checkbox" id="run-at-startup" role="switch" disabled></label>`)}
     ${section('schedule','scheduleHint',`${toggle('schedule_enabled','scheduleEnabled',s.schedule_enabled)}<div class="field-grid">${field('schedule_start','from','time',timeValue(s.schedule_start),'required')}${field('schedule_end','to','time',timeValue(s.schedule_end),'required')}</div>`)}
     </form>${features.settings()}<div class="settings-tools"><h2>${e(t('tools'))}</h2>${button('import','import','link',!native?'disabled':'')}${button('export','export','list',!native?'disabled':'')}</div>`;
 }
@@ -194,7 +204,27 @@ function bindShell() {
   document.querySelector<HTMLInputElement>('#search')?.addEventListener('input',event=>{search=(event.target as HTMLInputElement).value;updateList();});
   document.querySelector('#select-all')?.addEventListener('change', event=>{for(const d of visible()){if((event.target as HTMLInputElement).checked)selected.add(d.id);else selected.delete(d.id);}updateList();});
   document.querySelector('#settings-form')?.addEventListener('submit',event=>{event.preventDefault();void saveSettings();});
+  const startup=document.querySelector<HTMLInputElement>('#run-at-startup');
+  if(startup&&native)bindStartup(startup);
   document.querySelector<HTMLSelectElement>('select[name="profile"]')?.addEventListener('change',event=>{const value=(event.target as HTMLSelectElement).value;if(value!=='-1')document.querySelector<HTMLInputElement>('[name="speed_limit"]')!.value=value;});
+}
+
+function bindStartup(input:HTMLInputElement) {
+  void invoke<boolean>('startup_enabled').then(enabled=>{
+    input.checked=enabled;
+    input.disabled=false;
+  }).catch(error=>{if(input.isConnected)input.title=String(error);});
+  input.addEventListener('change',async()=>{
+    const enabled=input.checked;
+    input.disabled=true;
+    try{
+      await invoke('set_startup',{enabled});
+      if(input.isConnected)toast(t('saved'));
+    }catch(error){
+      input.checked=!enabled;
+      if(input.isConnected)toast(`${t('startupFailed')} ${String(error)}`);
+    }finally{input.disabled=false;}
+  });
 }
 
 function toast(message:string) {
@@ -228,9 +258,9 @@ async function checkBrowser(manual=false) {
     setButton();
   }
 }
-async function execute(action:unknown) {
-  if(!native){toast(t('webPreview'));return false;}
-  try {state=await invoke<Snapshot>('command',{action});refresh();return true;}catch(error){toast(String(error));return false;}
+async function execute(action:unknown, reportError=toast) {
+  if(!native){reportError(t('webPreview'));return false;}
+  try {state=await invoke<Snapshot>('command',{action});refresh();return true;}catch(error){reportError(String(error));return false;}
 }
 function refresh() {
   updateList();updateDetails();
@@ -247,7 +277,8 @@ function validUrls(urls:string[]) {
 }
 function showAdd(multiple=false, initial:string[] = []) {
   const dialog=document.querySelector<HTMLDialogElement>('#add-dialog')!;
-  dialog.innerHTML=`<form id="add-form"><div class="dialog-heading"><div><h2 id="add-title">${e(t(multiple?'multiple':'newDownload'))}</h2><p>${e(t('directHint'))}</p></div><button type="button" data-action="close-add" class="icon-button" aria-label="${e(t('close'))}">${icon('close')}</button></div><label class="field"><span>${e(t('url'))}</span><textarea name="urls" rows="${multiple?6:3}" placeholder="https://example.com/file.zip" dir="ltr" required autofocus></textarea></label><label class="field"><span>${e(t('folder'))}</span><div class="joined"><input name="directory" value="${e(state.settings.directory)}" dir="ltr" ${native?'required':''}>${button('browse-add','browse','folder',!native?'disabled':'')}</div></label>${field('name','optionalName','text','')}${field('sha256','hash','text','','pattern="[a-fA-F0-9]{64}" dir="ltr"')}<p id="add-error" class="form-error" role="alert"></p><div class="dialog-footer">${button('close-add','cancel')}<button type="submit" name="mode" value="queue">${e(t('addQueue'))}</button><button type="submit" name="mode" value="now" class="primary">${e(t('downloadNow'))}</button></div></form>`;
+  const multi=filter==='multiInternet';
+  dialog.innerHTML=`<form id="add-form"><div class="dialog-heading"><div><h2 id="add-title">${e(t(multi?'multiInternet':multiple?'multiple':'newDownload'))}</h2><p>${e(t('directHint'))}</p></div><button type="button" data-action="close-add" class="icon-button" aria-label="${e(t('close'))}">${icon('close')}</button></div><label class="field"><span>${e(t('url'))}</span><textarea name="urls" rows="${multiple?6:3}" placeholder="https://example.com/file.zip" dir="ltr" required autofocus></textarea></label><label class="field"><span>${e(t('folder'))}</span><div class="joined"><input name="directory" value="${e(state.settings.directory)}" dir="ltr" ${native?'required':''}>${button('browse-add','browse','folder',!native?'disabled':'')}</div></label>${field('name','optionalName','text','')}${field('sha256','hash','text','','pattern="[a-fA-F0-9]{64}" dir="ltr"')}<p id="add-error" class="form-error" role="alert"></p><div class="dialog-footer">${button('close-add','cancel')}<button type="submit" name="mode" value="queue">${e(t('addQueue'))}</button><button type="submit" name="mode" value="now" class="primary">${e(t('downloadNow'))}</button></div></form>`;
   dialog.showModal();
   const form=dialog.querySelector<HTMLFormElement>('form')!;
   const source=form.querySelector<HTMLTextAreaElement>('[name="urls"]')!;
@@ -255,6 +286,43 @@ function showAdd(multiple=false, initial:string[] = []) {
   const meta=document.createElement('section');
   meta.className='add-preview';meta.hidden=true;meta.setAttribute('aria-live','polite');
   source.closest('label')!.after(meta);
+  const picker=document.createElement('fieldset');
+  picker.className='network-picker';
+  picker.innerHTML=`<legend>${e(t('connection'))}</legend><div class="network-options"></div><small role="status"></small>`;
+  meta.after(picker);
+  const options=picker.querySelector<HTMLElement>('.network-options')!;
+  const adapterStatus=picker.querySelector('small')!;
+  function selectedNetwork():NetworkSelection {
+    if(multi)return {mode:'multi',adapters:[...options.querySelectorAll<HTMLInputElement>('input:checked')].map(input=>input.value)};
+    const adapter=options.querySelector('select')?.value;
+    return adapter?{mode:'single',adapter}:{mode:'automatic'};
+  }
+  function renderAdapters(adapters:NetworkAdapter[], previous:NetworkSelection) {
+    const label=(adapter:NetworkAdapter)=>`${e(adapter.name)} · ${e(adapter.address)}`;
+    options.innerHTML=multi
+      ? adapters.map(adapter=>`<label><input type="checkbox" value="${e(adapter.id)}" ${previous.mode==='multi'&&previous.adapters.includes(adapter.id)?'checked':''}><bdi>${label(adapter)}</bdi></label>`).join('')
+      : `<select aria-label="${e(t('connection'))}"><option value="">${e(t('automaticConnection'))}</option>${adapters.map(adapter=>`<option value="${e(adapter.id)}" ${previous.mode==='single'&&previous.adapter===adapter.id?'selected':''}>${label(adapter)}</option>`).join('')}</select>`;
+  }
+  renderAdapters([],selectedNetwork());
+  const refreshAdapters=document.createElement('button');
+  refreshAdapters.type='button';
+  refreshAdapters.textContent=t('refreshAdapters');
+  refreshAdapters.disabled=!native;
+  picker.append(refreshAdapters);
+  async function loadAdapters() {
+    refreshAdapters.disabled=true;
+    try{
+      const adapters=await invoke<NetworkAdapter[]>('network_adapters');
+      if(!picker.isConnected)return;
+      const previous=selectedNetwork();
+      renderAdapters(adapters,previous);
+      if(JSON.stringify(previous)!==JSON.stringify(selectedNetwork()))void inspect();
+      adapterStatus.textContent=adapters.length?(multi?t('pickMulti'):''):t('noAdapters');
+    }catch{
+      adapterStatus.textContent=t('adaptersUnavailable');
+    }finally{refreshAdapters.disabled=false;}
+  }
+  refreshAdapters.addEventListener('click',()=>void loadAdapters());
   const preference=document.createElement('label');
   preference.className='delete-checkbox';
   preference.innerHTML=`<input type="checkbox" name="skip" ${state.settings.confirmless_add?'checked':''}>${e(t('confirmLess'))}`;
@@ -268,14 +336,17 @@ function showAdd(multiple=false, initial:string[] = []) {
   let inspection:Promise<void>|undefined;
   function inspect() {
     const value=source.value;
-    if(last===value&&inspection)return inspection;
-    last=value;
+    const selected=selectedNetwork();
+    const key=JSON.stringify([value,selected]);
+    if(last===key&&inspection)return inspection;
+    last=key;
     const urls:string[]=parseLinks(value);
-    meta.hidden=!native||!validUrls(urls);
+    meta.hidden=!native||!validUrls(urls)||(selected.mode==='multi'&&selected.adapters.length<2);
     if(meta.hidden){inspection=undefined;return;}
     meta.textContent=t('checkingFile');
-    inspection=Promise.all(urls.slice(0,6).map(url=>invoke<Preview>('preview_download',{url}).catch(()=>null))).then(results=>{
-      if(last!==value||!dialog.open)return;
+    const network=selected.mode==='multi'?{mode:'single',adapter:selected.adapters[0]}:selected;
+    inspection=Promise.all(urls.slice(0,6).map(url=>invoke<Preview>('preview_download',{url,network}).catch(()=>null))).then(results=>{
+      if(last!==key||!dialog.open)return;
       if(!manualFolder)destination.value=urls.length===1&&results[0]?.directory?results[0].directory:state.settings.directory;
       meta.innerHTML=`<h3>${e(t('previewFile'))}</h3>${results.map((file,i)=>{
         if(!file)return `<small>${e(t('sourcePreviewFailed'))} <bdi>#${i+1}</bdi></small>`;
@@ -291,8 +362,9 @@ function showAdd(multiple=false, initial:string[] = []) {
     if(!validUrls(parseLinks(source.value)))meta.hidden=true;
     timer=setTimeout(()=>void inspect(),360);
   });
+  options.addEventListener('change',()=>void inspect());
   source.addEventListener('paste',event=>{
-    if(!native||!state.settings.confirmless_add||!preference.querySelector('input')?.checked||source.value.trim())return;
+    if(multi||!native||!state.settings.confirmless_add||!preference.querySelector('input')?.checked||source.value.trim())return;
     const input=event.clipboardData?.getData('text/plain').trim()??'';
     const urls=parseLinks(input);
     if(validUrls(urls)&&(multiple||urls.length===1)){
@@ -313,18 +385,27 @@ function showAdd(multiple=false, initial:string[] = []) {
     if(!validUrls(parseLinks(source.value))){dialog.querySelector('#add-error')!.textContent=t('invalidLinks');return;}
     if(!native){dialog.querySelector('#add-error')!.textContent=t('webPreview');return;}
     const start=(event as SubmitEvent).submitter?.getAttribute('value')!=='queue';
+    const network=selectedNetwork();
+    if(network.mode==='multi'&&(network.adapters.length<2||network.adapters.length>8)){
+      dialog.querySelector('#add-error')!.textContent=t('pickMulti');return;
+    }
+    const addError=dialog.querySelector('#add-error')!;
+    addError.textContent='';
+    picker.disabled=true;
     pending=true;form.querySelectorAll<HTMLButtonElement>('button[type="submit"]').forEach(b=>b.disabled=true);
     source.readOnly=true;
     await inspect();
     const data=new FormData(form);
     const urls=parseLinks(source.value);
     const directory=(manualFolder||urls.length===1)?String(data.get('directory'))||null:null;
-    const success=dialog.open&&await execute({type:'add',urls,directory,name:data.get('name')||null,sha256:data.get('sha256')||null,start});
+    const success=dialog.open&&await execute({type:'add',urls,directory,name:data.get('name')||null,sha256:data.get('sha256')||null,start,network},message=>{addError.textContent=message;});
     if(success&&data.has('skip')!==!!state.settings.confirmless_add)await execute({type:'confirm_preference',skip:data.has('skip')});
     source.readOnly=false;
+    picker.disabled=false;
     pending=false;form.querySelectorAll<HTMLButtonElement>('button[type="submit"]').forEach(b=>b.disabled=false);
     if(success)dialog.close();
   });
+  if(native)void loadAdapters();
   if(initial.length)void inspect();
 }
 
@@ -379,7 +460,7 @@ document.addEventListener('click',async event=>{
   const target=event.target as HTMLElement;
   const menu=document.querySelector<HTMLElement>('#context-menu');
   const nav=target.closest<HTMLElement>('[data-filter]');
-  if(nav){filter=nav.dataset.filter!;settingsView=false;root.classList.remove('nav-open');shell();return;}
+  if(nav){const next=nav.dataset.filter!;if(next!==filter&&(next==='multiInternet'||filter==='multiInternet'))selected.clear();filter=next;settingsView=false;root.classList.remove('nav-open');shell();return;}
   const checkbox=target.closest<HTMLInputElement>('[data-select]');
   if(checkbox){if(checkbox.checked)selected.add(checkbox.dataset.select!);else selected.delete(checkbox.dataset.select!);updateList();return;}
   const rowMenuButton=target.closest<HTMLElement>('[data-row-menu]');
@@ -461,6 +542,6 @@ if(native){
     state=await invoke<Snapshot>('snapshot');shell();
     await features.start();
     await checkBrowser();
-    setInterval(()=>{void checkBrowser();},2000);
+    setInterval(()=>{if(!document.hidden)void checkBrowser();},2000);
   }catch(error){toast(`${t('backendError')} ${String(error)}`);}
 }

@@ -334,3 +334,11 @@ dialog>form>p { font-size:13px; color:var(--muted); }
   [data-compact='true'] td { height:auto; padding-block:3px; }
 }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; scroll-behavior:auto!important; } }
+
+.network-picker { display:grid; gap:8px; margin:0; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); }
+.network-options { display:grid; gap:6px; max-height:140px; overflow:auto; }
+.network-options label { display:flex; align-items:center; gap:8px; min-height:25px; }
+.network-picker small, .startup-hint { color:var(--muted); font-size:11px; }
+.network-picker small:empty { display:none; }
+.network-picker button { justify-self:start; }
+.startup-hint { display:block; margin-top:4px; }

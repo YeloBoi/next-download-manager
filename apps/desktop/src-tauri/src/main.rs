@@ -3,6 +3,7 @@
 use ndm_core::{Settings, Snapshot, Status};
 use ndm_queue::{Action, Manager};
 use tauri::{Emitter, Manager as TauriManager, State};
+use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod companion;
@@ -10,12 +11,39 @@ mod companion;
 mod companion_bluetooth;
 mod updates;
 
+const STARTUP_ARG: &str = "--startup-minimized";
+
 #[tauri::command]
 async fn preview_download(
     url: String,
+    network: Option<ndm_core::NetworkSelection>,
     manager: State<'_, Manager>,
 ) -> Result<ndm_core::DownloadPreview, String> {
-    manager.preview(&url).await
+    manager.preview(&url, &network.unwrap_or_default()).await
+}
+
+#[tauri::command]
+async fn network_adapters() -> Result<Vec<ndm_core::NetworkAdapter>, String> {
+    tokio::task::spawn_blocking(ndm_core::network_adapters)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn startup_enabled(app: tauri::AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_startup(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let startup = app.autolaunch();
+    if enabled {
+        startup.enable()
+    } else {
+        startup.disable()
+    }
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -172,10 +200,24 @@ fn main() {
             }));
         }
     }
+    let start_minimized = std::env::args_os().any(|arg| arg == STARTUP_ARG);
+    let mut context = tauri::generate_context!();
+    if start_minimized {
+        for window in &mut context.config_mut().app.windows {
+            window.focus = false;
+        }
+    }
     let result = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            focus_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == STARTUP_ARG) {
+                focus_main_window(app);
+            }
         }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(STARTUP_ARG)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -187,6 +229,9 @@ fn main() {
             browser_connection,
             extension_guide,
             preview_download,
+            network_adapters,
+            startup_enabled,
+            set_startup,
             download_usage,
             updates::check_update,
             updates::install_update,
@@ -198,7 +243,12 @@ fn main() {
             companion::companion_send,
             companion::companion_transfer
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            if start_minimized {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.minimize()?;
+                }
+            }
             let data = dirs::data_local_dir()
                 .ok_or("Cannot locate application data.")?
                 .join("NDM");
@@ -278,7 +328,7 @@ fn main() {
                 }
             }
         })
-        .build(tauri::generate_context!());
+        .build(context);
     match result {
         Ok(app) => app.run(|app, event| {
             #[cfg(target_os = "macos")]

@@ -1,9 +1,14 @@
+export type NetworkSelection =
+  | { mode: 'automatic' }
+  | { mode: 'single'; adapter: string }
+  | { mode: 'multi'; adapters: string[] };
+export interface NetworkAdapter { id: string; name: string; address: string }
 export type Status = 'queued' | 'connecting' | 'downloading' | 'paused' | 'stopped' | 'completed' | 'failed';
 export interface Download {
   id: string; url: string; name: string; directory: string; status: Status;
   downloaded: number; total: number | null; speed: number; connections: number;
   resumable: boolean; error: string | null; path: string | null; sha256: string | null;
-  expected_sha256: string | null; resume_with_queue: boolean;
+  expected_sha256: string | null; resume_with_queue: boolean; network?: NetworkSelection;
 }
 export interface Settings {
   directory: string; language: string; theme: string; compact: boolean;

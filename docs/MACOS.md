@@ -35,9 +35,9 @@ Application .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
 `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), and `APPLE_TEAM_ID`.
 Use the same settings when signing locally with Tauri. The tagged release
 workflow attaches macOS DMGs after the app passes signature and stapled
-notarization checks. Without a signing identity the workflow retains the DMGs
-as CI artifacts for local testing. To offer those tested builds directly from an
-existing GitHub Release, run **Attach tested macOS DMGs** with its release tag
+notarization checks. Without a signing identity, GitHub Releases includes the
+tested DMGs with a signing notice. The updater links to the same release page.
+To attach older builds to an existing GitHub Release, run **Attach tested macOS DMGs** with its release tag
 and successful tagged-release workflow run ID. The attached filenames say
 `unsigned` and the separate `SHA256SUMS-macos` covers both DMGs.
 

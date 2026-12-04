@@ -26,6 +26,7 @@ fn add(urls: Vec<String>, start: bool) -> Action {
         name: None,
         start,
         sha256: None,
+        network: Default::default(),
     }
 }
 

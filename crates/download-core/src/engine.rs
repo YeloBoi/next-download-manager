@@ -1,4 +1,8 @@
-use crate::{filename, validate_url, Download, DownloadError as Error, Result};
+use crate::{
+    filename,
+    network::{matches_family, BoundDns},
+    validate_url, Download, DownloadError as Error, NetworkAdapter, NetworkSelection, Result,
+};
 use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,6 +38,7 @@ pub enum EngineEvent {
 #[derive(Clone)]
 pub struct NetworkLimits {
     global: Arc<Semaphore>,
+    global_max: usize,
     hosts: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
     per_host: usize,
     rate: Arc<AtomicU64>,
@@ -45,6 +50,7 @@ impl NetworkLimits {
     pub fn new(global: usize, per_host: usize, rate: u64) -> Self {
         Self {
             global: Arc::new(Semaphore::new(global.max(1))),
+            global_max: global.max(1),
             hosts: Arc::default(),
             per_host: per_host.max(1),
             rate: Arc::new(AtomicU64::new(rate)),
@@ -125,13 +131,18 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub async fn preview(&self, source: &str, root: &Path) -> Result<DownloadPreview> {
+    pub async fn preview(
+        &self,
+        source: &str,
+        root: &Path,
+        network: &NetworkSelection,
+    ) -> Result<DownloadPreview> {
         let url = validate_url(source)?;
+        let client = self.clients(network, &url)?.remove(0);
         if source.len() > 16384 {
             return Err(Error::Invalid("The URL exceeds the length limit.".into()));
         }
-        let response = self
-            .client
+        let response = client
             .head(url.clone())
             .header(header::ACCEPT_ENCODING, "identity")
             .timeout(Duration::from_secs(5))
@@ -168,38 +179,41 @@ impl Engine {
         &self.work_root
     }
     pub fn new(work_root: PathBuf, limits: NetworkLimits) -> Result<Self> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                let url = attempt.url();
-                if attempt.previous().len() >= 10
-                    || !matches!(url.scheme(), "http" | "https")
-                    || !url.username().is_empty()
-                    || url.password().is_some()
-                    || (url.scheme() == "http"
-                        && attempt.previous().iter().any(|p| p.scheme() == "https"))
-                {
-                    attempt.error("Unsafe or excessive redirect")
-                } else {
-                    attempt.follow()
-                }
-            }))
-            .user_agent("NDM/0.1.0-alpha.1")
-            .build()
-            .map_err(network)?;
         Ok(Self {
-            client,
+            client: build_client(None)?,
             work_root,
             limits,
         })
     }
 
-    async fn probe(&self, source: &str, cancel: &CancellationToken) -> Result<Metadata> {
+    fn clients(&self, network: &NetworkSelection, url: &url::Url) -> Result<Vec<Client>> {
+        let adapters = network.resolve()?;
+        if adapters.is_empty() {
+            return Ok(vec![self.client.clone()]);
+        }
+        adapters
+            .iter()
+            .map(|adapter| {
+                if !matches_family(url, Some(adapter.address)) {
+                    return Err(Error::Invalid(
+                        "The URL and the selected adapter use different IP families.".into(),
+                    ));
+                }
+                build_client(Some(adapter))
+            })
+            .collect()
+    }
+
+    async fn probe(
+        &self,
+        client: &Client,
+        source: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Metadata> {
         let _permits = self.limits.permits(source, cancel).await?;
         let response = tokio::select! {
             _ = cancel.cancelled() => return Err(Error::Cancelled),
-            response = self.client.get(source).header(header::RANGE, "bytes=0-0").header(header::ACCEPT_ENCODING, "identity").send() => response.map_err(network)?
+            response = client.get(source).header(header::RANGE, "bytes=0-0").header(header::ACCEPT_ENCODING, "identity").send() => response.map_err(network)?
         };
         check_html(&response)?;
         let ranged = response.status() == StatusCode::PARTIAL_CONTENT;
@@ -270,7 +284,20 @@ impl Engine {
         cancel: CancellationToken,
         events: mpsc::Sender<EngineEvent>,
     ) -> Result<(PathBuf, String)> {
-        validate_url(&job.url)?;
+        let url = validate_url(&job.url)?;
+        let clients = self.clients(&job.network, &url)?;
+        self.download_using(job, connections, clients, cancel, events)
+            .await
+    }
+
+    async fn download_using(
+        &self,
+        job: &Download,
+        connections: usize,
+        clients: Vec<Client>,
+        cancel: CancellationToken,
+        events: mpsc::Sender<EngineEvent>,
+    ) -> Result<(PathBuf, String)> {
         // The caller supplies UUIDs. A second check keeps work paths inside our own root.
         if job.id.is_empty() || !job.id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
             return Err(Error::Invalid("Invalid download ID".into()));
@@ -278,17 +305,44 @@ impl Engine {
         let directory = self.work_root.join(&job.id);
         fs::create_dir_all(&directory).await?;
         let _lock = WorkLock::acquire(directory.join("lock")).await?;
-        let metadata = self.probe(&job.url, &cancel).await?;
+        if clients.len() > self.limits.global_max.min(self.limits.per_host) {
+            return Err(Error::Invalid(
+                "Raise the global and per-host connection limits to use all selected adapters."
+                    .into(),
+            ));
+        }
+        let metadata = self.probe(&clients[0], &job.url, &cancel).await?;
+        if clients.len() > 1 {
+            if !metadata.ranged
+                || !metadata.etag
+                || metadata.total.unwrap_or(0) < clients.len() as u64
+            {
+                return Err(Error::Invalid(
+                    "Multi-internet downloads require byte ranges and a strong ETag.".into(),
+                ));
+            }
+            for client in &clients[1..] {
+                let other = self.probe(client, &job.url, &cancel).await?;
+                if !other.ranged
+                    || !other.etag
+                    || other.validator != metadata.validator
+                    || other.total != metadata.total
+                {
+                    return Err(Error::Invalid("The selected adapters received different file metadata. Use one connection for this URL.".into()));
+                }
+            }
+        }
         let manifest_path = directory.join("manifest.json");
         let previous = match fs::read(&manifest_path).await {
             Ok(bytes) => Some(serde_json::from_slice::<Manifest>(&bytes)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
-        let resumed = match &previous {
-            Some(old) => saved_bytes(&directory, old.segments.len()).await? > 0,
-            None => false,
+        let initial = match &previous {
+            Some(old) => saved_bytes(&directory, old.segments.len()).await?,
+            None => 0,
         };
+        let resumed = initial > 0;
         let previous = if resumed { previous } else { None };
         let manifest = if let Some(old) = previous {
             if old.version != 1
@@ -306,9 +360,16 @@ impl Engine {
                     "the source changed or has no reliable byte-range validator".into(),
                 ));
             }
+            if old.segments.len() < clients.len() {
+                return Err(Error::Resume(
+                    "there are fewer saved parts than selected adapters".into(),
+                ));
+            }
             old
         } else {
-            let count = if metadata.ranged
+            let count = if clients.len() > 1 {
+                connections.clamp(clients.len(), 8)
+            } else if metadata.ranged
                 && metadata.validator.is_some()
                 && metadata.total.unwrap_or(0) >= 1024 * 1024
             {
@@ -328,13 +389,12 @@ impl Engine {
         };
         fs::create_dir_all(&job.directory).await?;
         if let Some(size) = metadata.total {
-            let saved = saved_bytes(&directory, manifest.segments.len()).await?;
             let path = job.directory.clone();
             let available = tokio::task::spawn_blocking(move || fs2::available_space(path))
                 .await
                 .map_err(|e| Error::Invalid(e.to_string()))??;
             // Parts and final assembly coexist until publication is durable.
-            if available < size.saturating_sub(saved).saturating_add(size) {
+            if available < size.saturating_sub(initial).saturating_add(size) {
                 return Err(Error::Invalid(
                     "Not enough free disk space for the parts and final file.".into(),
                 ));
@@ -352,7 +412,6 @@ impl Engine {
         if output_job.name.is_empty() {
             output_job.name = metadata.name.clone();
         }
-        let initial = saved_bytes(&directory, manifest.segments.len()).await?;
         let _ = events.send(EngineEvent::Progress(initial)).await;
         let bytes = Arc::new(AtomicU64::new(initial));
         if metadata.total == Some(0) {
@@ -366,12 +425,13 @@ impl Engine {
             .transfer(
                 &directory,
                 &manifest,
+                &clients,
                 bytes.clone(),
                 cancel.clone(),
                 events.clone(),
             )
             .await;
-        if matches!(outcome, Err(Error::Range)) && !resumed {
+        if matches!(outcome, Err(Error::Range)) && !resumed && clients.len() == 1 {
             // Only a fresh job may discard failed range work automatically.
             clear_segments(&directory, manifest.segments.len()).await?;
             let mut single = manifest.clone();
@@ -388,7 +448,7 @@ impl Engine {
                     resumable: false,
                 })
                 .await;
-            self.transfer(&directory, &single, bytes, cancel.clone(), events)
+            self.transfer(&directory, &single, &clients, bytes, cancel.clone(), events)
                 .await?;
             return self.publish(&output_job, &directory, 1, &cancel).await;
         }
@@ -401,22 +461,37 @@ impl Engine {
         &self,
         directory: &Path,
         manifest: &Manifest,
+        clients: &[Client],
         bytes: Arc<AtomicU64>,
         cancel: CancellationToken,
         events: mpsc::Sender<EngineEvent>,
     ) -> Result<()> {
+        let manifest = Arc::new(manifest.clone());
         let workers_cancel = cancel.child_token();
         let mut tasks = JoinSet::new();
         for (index, &(start, end)) in manifest.segments.iter().enumerate() {
             let engine = self.clone();
             let dir = directory.to_path_buf();
-            let manifest = manifest.clone();
+            let manifest = Arc::clone(&manifest);
+            let client = clients[index % clients.len()].clone();
+            let require_validator = clients.len() > 1;
             let bytes = bytes.clone();
             let events = events.clone();
             let token = workers_cancel.clone();
             tasks.spawn(async move {
                 engine
-                    .segment(&dir, index, start, end, &manifest, bytes, token, events)
+                    .segment(
+                        &client,
+                        &dir,
+                        index,
+                        start,
+                        end,
+                        &manifest,
+                        bytes,
+                        token,
+                        events,
+                        require_validator,
+                    )
                     .await
             });
         }
@@ -442,6 +517,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     async fn segment(
         &self,
+        client: &Client,
         directory: &Path,
         index: usize,
         start: u64,
@@ -450,6 +526,7 @@ impl Engine {
         bytes: Arc<AtomicU64>,
         cancel: CancellationToken,
         events: mpsc::Sender<EngineEvent>,
+        require_validator: bool,
     ) -> Result<()> {
         let part = directory.join(format!("{index}.part"));
         let checkpoint = directory.join(format!("{index}.checkpoint"));
@@ -484,8 +561,7 @@ impl Engine {
                 return Err(Error::Cancelled);
             }
             let _permits = self.limits.permits(&manifest.source, &cancel).await?;
-            let mut request = self
-                .client
+            let mut request = client
                 .get(&manifest.source)
                 .header(header::ACCEPT_ENCODING, "identity");
             if manifest.metadata.ranged {
@@ -532,12 +608,13 @@ impl Engine {
                             } else {
                                 header::LAST_MODIFIED
                             };
-                            if let Some(actual) =
-                                response.headers().get(key).and_then(|h| h.to_str().ok())
+                            let actual = response.headers().get(key).and_then(|h| h.to_str().ok());
+                            if (require_validator || actual.is_some())
+                                && manifest.metadata.validator.as_deref() != actual
                             {
-                                if manifest.metadata.validator.as_deref() != Some(actual) {
-                                    return Err(Error::Resume("the file validator changed".into()));
-                                }
+                                return Err(Error::Resume(
+                                    "the file validator changed or disappeared".into(),
+                                ));
                             }
                         } else if status != StatusCode::OK {
                             return Err(Error::Http(status.as_u16()));
@@ -602,29 +679,42 @@ impl Engine {
         cancel: &CancellationToken,
         events: &mpsc::Sender<EngineEvent>,
     ) -> Result<()> {
-        loop {
-            let chunk = tokio::select! { _ = cancel.cancelled() => return Err(Error::Cancelled), c = response.chunk() => c.map_err(network)? };
-            let Some(chunk) = chunk else { break };
-            for chunk in chunk.chunks(64 * 1024) {
-                if expected.is_some_and(|size| *committed + chunk.len() as u64 > size) {
-                    return Err(Error::Range);
+        let mut written = *committed;
+        let mut checkpoint_at = Instant::now();
+        let result = async {
+            loop {
+                let chunk = tokio::select! {
+                    _ = cancel.cancelled() => return Err(Error::Cancelled),
+                    chunk = response.chunk() => chunk.map_err(network)?
+                };
+                let Some(chunk) = chunk else { break };
+                for chunk in chunk.chunks(64 * 1024) {
+                    if expected.is_some_and(|size| written + chunk.len() as u64 > size) {
+                        return Err(Error::Range);
+                    }
+                    self.limits.throttle(chunk.len(), cancel).await?;
+                    file.write_all(chunk).await?;
+                    written += chunk.len() as u64;
+                    if written - *committed >= 512 * 1024
+                        || checkpoint_at.elapsed() >= Duration::from_millis(250)
+                    {
+                        commit_received(file, checkpoint, committed, written, total, events)
+                            .await?;
+                        checkpoint_at = Instant::now();
+                    }
                 }
-                self.limits.throttle(chunk.len(), cancel).await?;
-                file.write_all(chunk).await?;
-                file.flush().await?;
-                file.sync_data().await?;
-                *committed += chunk.len() as u64;
-                atomic_write(checkpoint, committed.to_string().as_bytes()).await?;
-                let count =
-                    total.fetch_add(chunk.len() as u64, Ordering::Relaxed) + chunk.len() as u64;
-                // UI backpressure must never block the transfer or cancellation.
-                let _ = events.try_send(EngineEvent::Progress(count));
             }
+            if expected.is_some_and(|size| size != written) {
+                return Err(Error::Incomplete);
+            }
+            Ok(())
         }
-        if expected.is_some_and(|size| size != *committed) {
-            return Err(Error::Incomplete);
+        .await;
+        if written > *committed && !matches!(result, Err(Error::Io(_))) {
+            // Preserve the last complete writes on pause, network failure, and EOF.
+            commit_received(file, checkpoint, committed, written, total, events).await?;
         }
-        Ok(())
+        result
     }
 
     async fn publish(
@@ -737,6 +827,41 @@ pub struct DownloadPreview {
     pub directory: PathBuf,
 }
 
+fn build_client(adapter: Option<&NetworkAdapter>) -> Result<Client> {
+    let source = adapter.map(|adapter| adapter.address);
+    let mut builder = Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            let url = attempt.url();
+            if attempt.previous().len() >= 10
+                || !matches!(url.scheme(), "http" | "https")
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || !matches_family(url, source)
+                || (url.scheme() == "http"
+                    && attempt.previous().iter().any(|p| p.scheme() == "https"))
+            {
+                attempt.error("Unsafe or excessive redirect")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .user_agent(concat!("NDM/", env!("CARGO_PKG_VERSION")));
+    if let Some(adapter) = adapter {
+        // System proxies choose their own egress. Selected connections go directly to the server.
+        builder = builder
+            .no_proxy()
+            .local_address(adapter.address)
+            .dns_resolver(Arc::new(BoundDns(adapter.address)));
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            builder = builder.interface(&adapter.name);
+        }
+    }
+    builder.build().map_err(network)
+}
+
 fn network(error: reqwest::Error) -> Error {
     Error::Network(error.without_url().to_string())
 }
@@ -808,6 +933,24 @@ async fn read_checkpoint(path: &Path) -> Result<u64> {
         Err(e) => Err(e.into()),
     }
 }
+async fn commit_received(
+    file: &mut File,
+    checkpoint: &Path,
+    committed: &mut u64,
+    written: u64,
+    total: &AtomicU64,
+    events: &mpsc::Sender<EngineEvent>,
+) -> Result<()> {
+    file.flush().await?;
+    file.sync_data().await?;
+    atomic_write(checkpoint, written.to_string().as_bytes()).await?;
+    let delta = written - *committed;
+    *committed = written;
+    let count = total.fetch_add(delta, Ordering::Relaxed) + delta;
+    let _ = events.try_send(EngineEvent::Progress(count));
+    Ok(())
+}
+
 async fn saved_bytes(path: &Path, count: usize) -> Result<u64> {
     let mut saved = 0;
     for index in 0..count {
@@ -872,5 +1015,114 @@ mod tests {
             parse_range("bytes 0-0/10").expect("valid range"),
             (0, 0, 10)
         );
+    }
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn multi_internet_uses_distinct_source_addresses_and_verifies_metadata() {
+        use axum::{
+            body::Body,
+            extract::ConnectInfo,
+            http::{HeaderMap, Uri},
+            routing::get,
+            Router,
+        };
+        use std::net::{Ipv4Addr, SocketAddr};
+        use std::sync::Mutex as StdMutex;
+
+        let requests = Arc::new(StdMutex::new(Vec::new()));
+        let captures = Arc::clone(&requests);
+        let handler = move |ConnectInfo(peer): ConnectInfo<SocketAddr>,
+                            uri: Uri,
+                            headers: HeaderMap| {
+            let captures = Arc::clone(&captures);
+            async move {
+                let range = headers[header::RANGE].to_str().unwrap();
+                captures.lock().unwrap().push((peer.ip(), range.to_owned()));
+                let (start, end) = match range {
+                    "bytes=0-0" => (0, 0),
+                    "bytes=0-1" => (0, 1),
+                    "bytes=2-3" => (2, 3),
+                    _ => panic!("Unexpected range {range}"),
+                };
+                let changed = uri.path() == "/changed" && peer.ip() == Ipv4Addr::new(127, 0, 0, 2);
+                axum::http::Response::builder()
+                    .status(StatusCode::PARTIAL_CONTENT)
+                    .header(
+                        header::ETAG,
+                        if changed { "\"different\"" } else { "\"same\"" },
+                    )
+                    .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/4"))
+                    .body(Body::from(&b"file"[start..=end]))
+                    .unwrap()
+            }
+        };
+        let router = Router::new().route("/{mode}", get(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        let clients: Vec<Client> = [1, 2]
+            .into_iter()
+            .map(|last| {
+                build_client(Some(&NetworkAdapter {
+                    id: "lo".into(),
+                    name: "lo".into(),
+                    address: Ipv4Addr::new(127, 0, 0, last).into(),
+                }))
+                .unwrap()
+            })
+            .collect();
+        let temp = tempfile::tempdir().unwrap();
+        let engine = Engine::new(temp.path().join("parts"), NetworkLimits::new(4, 4, 0)).unwrap();
+        let mut job = Download {
+            id: "aaaa".into(),
+            url: format!("http://{address}/file"),
+            name: "file.bin".into(),
+            directory: temp.path().to_path_buf(),
+            status: crate::Status::Queued,
+            downloaded: 0,
+            total: None,
+            speed: 0.0,
+            connections: 0,
+            resumable: false,
+            error: None,
+            path: None,
+            sha256: None,
+            expected_sha256: None,
+            network: NetworkSelection::Automatic,
+            resume_with_queue: false,
+        };
+        let (events, _receiver) = mpsc::channel(16);
+        let (path, _) = engine
+            .download_using(
+                &job,
+                1,
+                clients.clone(),
+                CancellationToken::new(),
+                events.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fs::read(path).await.unwrap(), b"file");
+        {
+            let requests = requests.lock().unwrap();
+            assert!(requests.contains(&(Ipv4Addr::LOCALHOST.into(), "bytes=0-1".into())));
+            assert!(requests.contains(&(Ipv4Addr::new(127, 0, 0, 2).into(), "bytes=2-3".into())));
+        }
+
+        job.id = "bbbb".into();
+        job.url = format!("http://{address}/changed");
+        let error = engine
+            .download_using(&job, 2, clients, CancellationToken::new(), events)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("different file metadata"));
+        task.abort();
     }
 }

@@ -20,7 +20,7 @@ All dependency installation, Rust compilation, tests and packaging run in
 **GitHub Actions → Desktop checks and build**. No local build is required.
 After a successful run, choose only the artifact you need: `ndm-installer-windows-x64`,
 `ndm-portable-windows-x64`, `ndm-chromium-extension`, `ndm-firefox-extension` or `ndm-checksums-and-notes`.
-The macOS CI artifacts are `ndm-macos-arm64` and `ndm-macos-x64`. Tagged releases attach macOS DMGs after Developer ID signing and notarization.
+The macOS CI artifacts are `ndm-macos-arm64` and `ndm-macos-x64`. Tagged releases attach both macOS DMGs. The release notes identify builds distributed without Developer ID signing or notarization.
 Unsigned alpha binaries may trigger Windows reputation warnings; no code-signing
 certificate is configured. Keep Windows security protections enabled.
 
@@ -40,6 +40,18 @@ Add an HTTP(S) direct file URL, review the file and suggested destination, then 
 or **Add to queue**. Add multiple URLs one per line. The default queue is FIFO
 with one file and one connection. Settings control concurrent files, connections
 per file, host/global ceilings, speed, recovery and a local-time schedule.
+
+In **Add link**, choose an adapter under **Internet connection**, or leave
+**System default** selected. Open **Multi-internet downloads** and select two to
+eight adapters to download parts of the same file over those connections. Each
+adapter needs a route to the server. The server must return the same file size,
+strong ETag and valid byte ranges on every connection. The global and per-host
+connection limits must allow at least one connection per selected adapter.
+Selected adapters use direct connections, with system routing and DNS still in
+effect on the host. If an adapter disconnects, reconnect it before resuming.
+
+In **Settings → Recovery & errors**, enable **Run at startup** to open NDM minimized
+when you sign in. This setting is applied when you toggle it.
 
 Pause keeps partial bytes and pauses queue scheduling by default. **Pause &
 continue queue** pauses only the selected file. Stop retains data and requires

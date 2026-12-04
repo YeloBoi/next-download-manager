@@ -1,7 +1,7 @@
 use chrono::{Local, Timelike};
 use ndm_core::{
-    validate_url, within_schedule, Download, Engine, EngineEvent, NetworkLimits, Settings,
-    Snapshot, Status,
+    validate_url, within_schedule, Download, Engine, EngineEvent, NetworkLimits, NetworkSelection,
+    Settings, Snapshot, Status,
 };
 use ndm_storage::Store;
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,8 @@ pub enum Action {
         name: Option<String>,
         start: bool,
         sha256: Option<String>,
+        #[serde(default)]
+        network: NetworkSelection,
     },
     StartQueue,
     PauseQueue,
@@ -153,10 +155,14 @@ impl Manager {
     pub fn snapshot(&self) -> Snapshot {
         self.snapshots.borrow().clone()
     }
-    pub async fn preview(&self, url: &str) -> Result<ndm_core::DownloadPreview, String> {
+    pub async fn preview(
+        &self,
+        url: &str,
+        network: &NetworkSelection,
+    ) -> Result<ndm_core::DownloadPreview, String> {
         let root = self.snapshot().settings.directory;
         self.engine
-            .preview(url, &root)
+            .preview(url, &root, network)
             .await
             .map_err(|e| e.to_string())
     }
@@ -245,6 +251,7 @@ impl Actor {
                             active.last_bytes = job.downloaded; active.sampled = Instant::now();
                         }
                     }
+                    let update = self.dirty || !self.active.is_empty();
                     if self.dirty {
                         if let Err(e) = self.store.save(&self.snapshot).await {
                             self.snapshot.running = false; self.cancel_all(Status::Paused);
@@ -252,7 +259,7 @@ impl Actor {
                         }
                         self.dirty = false;
                     }
-                    self.publish();
+                    if update { self.publish(); }
                 }
             }
             if self.shutdown.is_some() && self.active.is_empty() {
@@ -326,6 +333,7 @@ impl Actor {
                         name: None,
                         start: false,
                         sha256: None,
+                        network: NetworkSelection::Automatic,
                     }))
                     .await?;
                 }
@@ -359,7 +367,9 @@ impl Actor {
                 name,
                 start,
                 sha256,
+                network,
             } => {
+                network.validate().map_err(|e| e.to_string())?;
                 if urls.is_empty() || urls.len() > 100 {
                     return Err("Add between 1 and 100 URLs at a time.".into());
                 }
@@ -434,6 +444,7 @@ impl Actor {
                         path: None,
                         sha256: None,
                         expected_sha256: sha256.clone(),
+                        network: network.clone(),
                         resume_with_queue: false,
                     });
                 }

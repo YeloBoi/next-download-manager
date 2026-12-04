@@ -62,6 +62,7 @@ try {
     window.isTauri=true;
     window.ndmTestConnection={seen:false,connected:false};
     window.ndmInvocations=[];
+    let startupEnabled=false;
     window.__TAURI_INTERNALS__={
       metadata:{currentWindow:{label:'main'}},
       transformCallback:()=>1,
@@ -69,6 +70,12 @@ try {
         window.ndmInvocations.push([command,args]);
         if(command==='browser_connection')return {...window.ndmTestConnection};
         if(command==='snapshot'||command==='command')return {downloads:[],running:false,draining:false,settings:{directory:'C:\\Downloads',language:'en',theme:'dark',compact:false,concurrent_downloads:1,connections_per_file:1,global_connections:16,host_connections:8,speed_limit:0,resume_on_launch:false,stop_on_error:false,schedule_enabled:false,schedule_start:0,schedule_end:0,close_to_tray:false,confirmless_add:false}};
+        if(command==='startup_enabled')return startupEnabled;
+        if(command==='set_startup'){startupEnabled=args.enabled;return;}
+        if(command==='network_adapters')return [
+          {id:'wifi',name:'Wi-Fi',address:'192.168.1.20'},
+          {id:'ethernet',name:'Ethernet',address:'192.168.2.20'}
+        ];
         if(command==='preview_download')return {name:'Test archive.zip',total:10240,resumable:true,directory:'C:\\Downloads\\Archives'};
         if(command==='check_update')return {version:'0.2.0',notes:'A new build',installable:true,portable:false};
         if(command==='companion_view')return {enabled:true,pairing:true,windows_pairing:true,devices:[{id:'demo',name:'Android phone',online:true}],transfers:[]};
@@ -89,18 +96,35 @@ try {
   await desktop.locator('#update-banner').waitFor({state:'hidden'});
   await desktop.locator('#update-marker').waitFor({state:'visible'});
   await desktop.getByRole('button',{name:'Add your first link',exact:true}).click();
+  await desktop.locator('.network-options select').selectOption('wifi');
   await desktop.locator('[name="urls"]').fill('https://example.com/archive.zip');
   await desktop.getByText('Test archive.zip',{exact:true}).waitFor();
   assert.equal(await desktop.locator('#add-form [name="directory"]').inputValue(),'C:\\Downloads\\Archives');
   await desktop.getByRole('button',{name:'Download now',exact:true}).click();
   await desktop.locator('#add-dialog').waitFor({state:'hidden'});
-  assert.equal(await desktop.evaluate(()=>window.ndmInvocations.find(([name])=>name==='command')[1].action.start),true);
+  const lastDownload=()=>desktop.evaluate(()=>window.ndmInvocations.filter(([name])=>name==='command').at(-1)[1].action);
+  assert.equal((await lastDownload()).start,true);
+  assert.deepEqual((await lastDownload()).network,{mode:'single',adapter:'wifi'});
+  await desktop.locator('[data-filter="multiInternet"]').click();
+  await desktop.getByRole('heading',{name:'Multi-internet downloads'}).waitFor();
+  await desktop.getByRole('button',{name:'Add link',exact:true}).click();
+  await desktop.locator('[name="urls"]').fill('https://example.com/combined.zip');
+  await desktop.getByRole('button',{name:'Add to queue',exact:true}).click();
+  await desktop.locator('#add-error').filter({hasText:'Choose 2–8 distinct connections'}).waitFor();
+  await desktop.locator('.network-options input[value="wifi"]').check();
+  await desktop.locator('.network-options input[value="ethernet"]').check();
+  await desktop.getByRole('button',{name:'Add to queue',exact:true}).click();
+  await desktop.locator('#add-dialog').waitFor({state:'hidden'});
+  assert.deepEqual((await lastDownload()).network,{mode:'multi',adapters:['wifi','ethernet']});
+
   await desktop.locator('[data-action="check-browser"]:enabled').waitFor();
   await desktop.evaluate(()=>{window.ndmTestConnection={seen:true,connected:true};});
   await desktop.locator('[data-action="check-browser"]').click();
   await desktop.locator('#browser-connection').waitFor({state:'hidden'});
   assert.equal(await desktop.locator('#browser-connection').innerText(),'','Connected card content is removed');
   await desktop.locator('[data-action="settings"]').click();
+  await desktop.locator('#run-at-startup').check();
+  await desktop.waitForFunction(()=>window.ndmInvocations.some(([name,args])=>name==='set_startup'&&args.enabled));
   await desktop.getByText('Android phone',{exact:true}).waitFor();
   await desktop.getByRole('button',{name:'Bluetooth',exact:true}).click();
   await desktop.getByRole('img',{name:'Bluetooth',exact:true}).waitFor();
@@ -121,7 +145,7 @@ try {
   await desktop.locator('#browser-connection').waitFor({state:'hidden'});
   await desktop.close();
   assert.deepEqual(errors,[],'UI must not raise runtime errors');
-  console.log('UI smoke checks passed: assets, rounded frame, English/Persian, theme, dialog, 3 viewport widths, connection card hides on connect and returns on disconnect.');
+  console.log('UI smoke checks passed: assets, rounded frame, English/Persian, theme, dialog, 3 viewport widths, browser connection, interface selection, multi-internet, and startup toggle.');
 } finally {
   await browser?.close();
   server.kill();

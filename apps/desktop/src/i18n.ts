@@ -1,4 +1,7 @@
 const en = {
+  multiInternet:'Multi-internet downloads', multiInternetHint:'Download parts of the same file over two or more connections. The server must support byte ranges and provide a strong ETag.',
+  connection:'Internet connection', automaticConnection:'System default', pickMulti:'Choose 2–8 distinct connections', refreshAdapters:'Refresh connections', adaptersUnavailable:'Could not list network connections.', noAdapters:'No connected adapters found.', chosenNetwork:'Download network',
+  runAtStartup:'Run at startup', startupHint:'Open NDM minimized when you sign in.', startupFailed:'Could not update the startup setting.',
   connectBrowser:'Connect your browser', browserIntro:'Send selected links from Firefox, Chrome or Edge directly to NDM.', browserConnected:'Browser connected', browserReady:'Extension connected automatically', browserDisconnected:'Browser extension disconnected', browserReconnect:'Open your browser to reconnect, or check extension setup.', getExtension:'Get the extension', checkBrowser:'Check connection', checkingBrowser:'Checking…', setupGuide:'Setup guide', manageExtension:'Manage extension', browserCheckHint:'Waiting for the extension to reconnect automatically. If it stays offline, check the setup guide.',
   windowControls:'Window controls', minimize:'Minimize', maximize:'Maximize', restore:'Restore window',
   all:'All downloads', downloading:'Downloading', connecting:'Connecting', queued:'Queued', paused:'Paused', stopped:'Stopped', completed:'Completed', failed:'Failed',
@@ -39,6 +42,9 @@ const en = {
 } as const;
 type Key = keyof typeof en;
 const fa: Record<Key,string> = {
+  multiInternet:'دانلود چنداینترنتی', multiInternetHint:'بخش‌های یک فایل را از دو یا چند اتصال بگیرید. سرور باید از درخواست محدودهٔ بایت پشتیبانی کند و ETag معتبر بدهد.',
+  connection:'اتصال اینترنت', automaticConnection:'پیش‌فرض سیستم', pickMulti:'۲ تا ۸ اتصال متفاوت انتخاب کنید', refreshAdapters:'به‌روزرسانی اتصال‌ها', adaptersUnavailable:'فهرست اتصال‌های شبکه در دسترس نیست.', noAdapters:'اتصال فعالی پیدا نشد.', chosenNetwork:'شبکهٔ دانلود',
+  runAtStartup:'اجرا هنگام ورود به سیستم', startupHint:'NDM هنگام ورود به سیستم به‌صورت کمینه باز شود.', startupFailed:'تغییر تنظیم اجرای خودکار ممکن نبود.',
   connectBrowser:'مرورگر را متصل کنید', browserIntro:'لینک‌های انتخاب‌شده را از Firefox، Chrome یا Edge مستقیم به NDM بفرستید.', browserConnected:'مرورگر متصل است', browserReady:'ارتباط افزونه به‌صورت خودکار فعال است', browserDisconnected:'ارتباط افزونه قطع شده است', browserReconnect:'مرورگر را باز کنید یا راهنمای اتصال افزونه را ببینید.', getExtension:'دریافت افزونه', checkBrowser:'بررسی اتصال', checkingBrowser:'در حال بررسی…', setupGuide:'راهنمای اتصال', manageExtension:'مدیریت افزونه', browserCheckHint:'در انتظار اتصال خودکار افزونه؛ اگر ارتباط برقرار نشد، راهنمای اتصال را بررسی کنید.',
   windowControls:'کنترل‌های پنجره', minimize:'کوچک کردن', maximize:'بزرگ کردن', restore:'بازگرداندن اندازهٔ پنجره',
   all:'همهٔ دانلودها', downloading:'در حال دانلود', connecting:'در حال اتصال', queued:'در صف', paused:'مکث‌شده', stopped:'متوقف‌شده', completed:'تکمیل‌شده', failed:'ناموفق',

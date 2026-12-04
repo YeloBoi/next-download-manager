@@ -22,6 +22,7 @@ fn job(url: String, destination: &Path) -> Download {
         path: None,
         sha256: None,
         expected_sha256: None,
+        network: Default::default(),
         resume_with_queue: false,
     }
 }
@@ -33,7 +34,7 @@ async fn preview_reads_head_metadata_without_starting_a_job() {
     let server = support::Server::start().await;
     let dir = tempfile::tempdir().unwrap();
     let preview = engine(dir.path())
-        .preview(&server.url("range"), dir.path())
+        .preview(&server.url("range"), dir.path(), &Default::default())
         .await
         .unwrap();
     assert_eq!(preview.name, "fixture.bin");

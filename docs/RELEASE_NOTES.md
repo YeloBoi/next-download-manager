@@ -1,3 +1,10 @@
+# NDM 0.1.0-alpha.16 — Multi-internet downloads and startup
+
+- Select one network adapter when adding links, or choose System default.
+- Use Multi-internet downloads to fetch ranges of the same file over two to eight selected connections when the server provides matching file metadata.
+- Enable Run at startup to open the desktop app minimized at sign-in.
+- Batch durable disk checkpoints during downloads and reduce idle queue updates.
+
 # NDM 0.1.0-alpha.15 — macOS build support and queue fixes
 
 - Add Apple Silicon and Intel macOS builds with a bundled browser connection for Chrome, Edge, and Firefox. Public macOS DMGs are included when Apple signing and notarization are configured.

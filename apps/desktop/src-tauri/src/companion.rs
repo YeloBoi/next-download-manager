@@ -520,6 +520,7 @@ async fn download(
             name: None,
             start: true,
             sha256: None,
+            network: ndm_core::NetworkSelection::Automatic,
         },
         Control::Resume { id } => Action::Resume { id: id.to_string() },
         Control::Pause { id } => Action::Pause {

@@ -107,11 +107,15 @@ export function createBrowserHandoff(api, deliver) {
       const candidates = [];
       for (const [id, tab] of Object.entries(state)) {
         for (const frame of Object.values(tab.frames)) {
-          if (frame.start !== start) continue;
+          const matchesReferrer = frame.initiator && referrer && (
+            referrer === frame.initiator || referrer === new URL(frame.initiator).origin + '/'
+          );
+          // location.replace() can make Chrome report the prior document as DownloadItem.url.
+          const browserUsedDocument = matchesReferrer && frame.initiator === start;
+          if (frame.start !== start && !browserUsedDocument) continue;
           if (frame.aborted !== undefined && now - frame.aborted > SIGNAL_LIFETIME) continue;
           if (frame.final && frame.final !== final) continue;
-          if (frame.initiator && referrer && referrer !== frame.initiator &&
-              referrer !== new URL(frame.initiator).origin + '/') continue;
+          if (frame.initiator && referrer && !matchesReferrer) continue;
           candidates.push({ id, frame });
         }
       }

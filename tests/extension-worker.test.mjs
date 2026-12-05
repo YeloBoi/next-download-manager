@@ -97,7 +97,7 @@ test('Chrome follows a landing page and passes the actual redirected file to NDM
   // A service worker restart retains enough information to finish the handoff.
   await new Promise(resolve => setImmediate(resolve));
   fixture.restart();
-  const completion = fixture.download(link, final, { referrer: landing });
+  const completion = fixture.download(landing, final, { referrer: landing });
   fixture.nav('abort', final);
   await completion;
   assert.deepEqual(fixture.operations, [

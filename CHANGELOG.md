@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.19
+## 0.1.0-alpha.20
 
 - In Chrome and Edge, **Download with NDM** opens the chosen link in the browser and can hand the resolved file over to NDM after redirects.
 - Chrome keeps the original download when NDM cannot verify access to the file. **Send direct link to NDM** remains available for known direct URLs.

@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-browser-bridge"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 dependencies = [
  "dirs 6.0.0",
  "ndm-core",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-core"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 dependencies = [
  "axum",
  "fs2",
@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-desktop"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 dependencies = [
  "arboard",
  "axum",
@@ -2677,7 +2677,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-queue"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 dependencies = [
  "axum",
  "chrono",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "ndm-storage"
-version = "0.1.0-alpha.19"
+version = "0.1.0-alpha.20"
 dependencies = [
  "ndm-core",
  "rusqlite",

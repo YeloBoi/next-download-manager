@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.19
+
+- In Chrome and Edge, **Download with NDM** opens the chosen link in the browser and can hand the resolved file over to NDM after redirects.
+- Chrome keeps the original download when NDM cannot verify access to the file. **Send direct link to NDM** remains available for known direct URLs.
+- Update the desktop app and the Chromium extension together to use the new handoff.
+
 ## 0.1.0-alpha.18
 
 - Add a clipboard button that collects direct HTTP(S) links, removes duplicates, and opens the batch for review before adding it to the queue.

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import socketserver
 import subprocess
@@ -33,13 +34,37 @@ RECEIVED = set()
 
 
 class Files(BaseHTTPRequestHandler):
-    def do_GET(self):
-        RECEIVED.add(self.path)
+    def send_file_headers(self):
+        filename = self.path.rsplit('/', 1)[-1]
         self.send_response(200)
         self.send_header('Content-Type', 'application/octet-stream')
+        self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
         self.send_header('Content-Length', str(len(DATA)))
         self.end_headers()
-        self.wfile.write(DATA)
+
+    def do_HEAD(self):
+        if self.path.startswith('/browser-only/'):
+            self.send_error(403)
+        else:
+            self.send_file_headers()
+
+    def do_GET(self):
+        RECEIVED.add(self.path)
+        if self.path.startswith('/landing/'):
+            target = self.path.replace('/landing/', '/redirect/', 1)
+            html = f'<html><script>location.replace({json.dumps(target)})</script></html>'.encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+        elif self.path.startswith('/redirect/'):
+            self.send_response(302)
+            self.send_header('Location', self.path.removeprefix('/redirect'))
+            self.end_headers()
+        else:
+            self.send_file_headers()
+            self.wfile.write(DATA)
 
     def log_message(self, *_):
         pass
@@ -66,6 +91,11 @@ def browser_session(name, chromium, firefox, log):
     options.enable_webextensions = True
     options.add_argument('--headless=new')
     options.add_argument('--lang=en-US')
+    if chrome:
+        options.add_experimental_option('prefs', {
+            'download.default_directory': str(log.parent / 'chrome-downloads'),
+            'download.prompt_for_download': False,
+        })
     options.add_argument('--enable-logging')
     options.add_argument(f'--log-file={log}')
     options.add_argument('--vmodule=launch_context*=1')
@@ -142,6 +172,48 @@ def assert_registered(install):
             assert f'chrome-extension://{CHROMIUM_ID}/' in manifest['allowed_origins']
 
 
+def chrome_handoff_fixture(chromium):
+    source = chromium.with_name('chromium-handoff')
+    shutil.copytree(chromium, source)
+    manifest_path = source / 'manifest.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest['background']['service_worker'] = 'handoff-fixture.js'
+    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+    # The test hook invokes the same function as the regular context menu.
+    (source / 'handoff-fixture.js').write_text("""
+      import { followDownload } from './background.js';
+      chrome.runtime.onMessage.addListener((message, sender, reply) => {
+        if (message?.type !== 'test-handoff' || sender.url !== chrome.runtime.getURL('popup.html')) return;
+        followDownload(message.url, sender.tab?.id).then(() => reply(true), error => reply(String(error)));
+        return true;
+      });
+    """, encoding='utf-8')
+    return source
+
+
+def check_chrome_handoff(driver, base, directory):
+    def open_link(path):
+        assert driver.execute_async_script("""
+            const [url, done] = arguments;
+            chrome.runtime.sendMessage({type:'test-handoff',url}).then(done);
+        """, base + path) is True
+
+    filename = f'chrome-handoff-{uuid.uuid4().hex}.bin'
+    open_link('/landing/' + filename)
+    verify_file(filename)
+    assert not (directory / filename).exists(), 'Browser retained a duplicate download'
+
+    filename = f'chrome-fallback-{uuid.uuid4().hex}.bin'
+    open_link('/landing/browser-only/' + filename)
+    target = directory / filename
+    deadline = time.monotonic() + 30
+    while not target.is_file() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert target.is_file() and target.read_bytes() == DATA, 'Chrome did not retain its fallback download'
+    assert not (DOWNLOADS / filename).exists(), 'NDM queued an unverified file'
+    print('Chrome passed: redirected file handoff and browser fallback.', flush=True)
+
+
 def check(name, chromium, firefox, base, log):
     STARTUP_LOG.unlink(missing_ok=True)
     driver, popup = browser_session(name, chromium, firefox, log)
@@ -181,6 +253,8 @@ def check(name, chromium, firefox, base, log):
         popup_download(driver, f'{base}/{queued}', 'now')
         verify_file(queued)
         wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, '#selection li details'))
+        if name == 'Chrome':
+            check_chrome_handoff(driver, base, log.parent / 'chrome-downloads')
         print(f'{name} passed: installer registration, actual offline cold launch, automatic connection, queue-only, start existing queue item and complete files.', flush=True)
     finally:
         stop_desktop()
@@ -196,6 +270,7 @@ with tempfile.TemporaryDirectory(prefix='ndm-extensions-', ignore_cleanup_errors
     chromium = root / 'chromium'
     with zipfile.ZipFile(chromium_zip) as archive:
         archive.extractall(chromium)
+    chromium_handoff = chrome_handoff_fixture(chromium)
     # Seed the old executable's login command in this isolated Windows runner.
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
         try:
@@ -222,7 +297,7 @@ with tempfile.TemporaryDirectory(prefix='ndm-extensions-', ignore_cleanup_errors
                 for name in ('Firefox', 'Chrome', 'Edge'):
                     log = root / f'{name}.log'
                     try:
-                        check(name, chromium, firefox, base, log)
+                        check(name, chromium_handoff if name == 'Chrome' else chromium, firefox, base, log)
                     except Exception as error:
                         failures.append((name, str(error)))
                         print(f'{name} failed: {error}', flush=True)

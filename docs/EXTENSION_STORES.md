@@ -38,6 +38,8 @@ or 640×400 screenshot. Use only sample public URLs when taking screenshots.
 | `storage` | Stores selected URLs and language locally so users can retry or resume their selection. |
 | `alarms` | Reconnects to the local desktop host after the browser suspends its background process. |
 | `activeTab` | Grants temporary access to the current page when the user opens the extension. |
+| downloads (Chromium) | Transfers an explicitly requested browser download to NDM after it accepts the final file URL. |
+| webNavigation (Chromium) | Matches the resulting download to the tab that NDM opened for the user. |
 | `scripting` | Runs bundled code to read direct URLs only when the user selects **Find links on this page**. |
 
 Describe the selected URLs and current-page link extraction in the store's

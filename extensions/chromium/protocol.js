@@ -21,7 +21,7 @@ export function validateUrls(urls) {
   return normalized;
 }
 export function request(kind, urls = [], start = false) {
-  return { version: 1, request_id: crypto.randomUUID(), kind, urls:kind==='add'?validateUrls(urls):[], start, created_at:Math.floor(Date.now()/1000) };
+  return { version: 1, request_id: crypto.randomUUID(), kind, urls:kind==='ping'?[]:validateUrls(urls), start, created_at:Math.floor(Date.now()/1000) };
 }
 export async function sendNative(message) {
   if (new TextEncoder().encode(JSON.stringify(message)).length > 256 * 1024) throw new Error('Selected links exceed the native message limit. Send a smaller batch.');

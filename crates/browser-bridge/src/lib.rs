@@ -49,6 +49,8 @@ pub struct Request {
     pub kind: String,
     pub urls: Vec<String>,
     pub start: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_bytes: Option<u64>,
     pub created_at: u64,
 }
 
@@ -66,13 +68,17 @@ impl Request {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        let valid_kind = match self.kind.as_str() {
+            "ping" => self.urls.is_empty() && !self.start && self.expected_bytes.is_none(),
+            "add" => !self.urls.is_empty() && self.expected_bytes.is_none(),
+            "handoff" => self.urls.len() == 1 && self.start,
+            _ => false,
+        };
         if self.version != 1
             || self.request_id.len() > 64
             || self.request_id.is_empty()
             || self.urls.len() > 100
-            || !["add", "ping"].contains(&self.kind.as_str())
-            || (self.kind == "add" && self.urls.is_empty())
-            || (self.kind == "ping" && (!self.urls.is_empty() || self.start))
+            || !valid_kind
             || self.created_at > now + 30
             || now.saturating_sub(self.created_at) > 60
         {
@@ -146,7 +152,12 @@ pub async fn serve(manager: ndm_queue::Manager, connection: ConnectionState) -> 
                 let request: Request = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
                 request.validate()?;
                 connection.record();
-                if request.kind == "add" {
+                if request.kind == "handoff" {
+                    manager
+                        .verify_browser_file(&request.urls[0], request.expected_bytes)
+                        .await?;
+                }
+                if request.kind != "ping" {
                     manager
                         .execute(ndm_queue::Action::BrowserAdd {
                             urls: request.urls,
@@ -213,6 +224,7 @@ mod tests {
             kind: "add".into(),
             urls: vec!["https://example.com/a".into()],
             start: false,
+            expected_bytes: None,
             created_at: 0,
         };
         assert!(request.validate().is_err());
@@ -222,6 +234,7 @@ mod tests {
             kind: "ping".into(),
             urls: vec!["https://example.com/a".into()],
             start: false,
+            expected_bytes: None,
             created_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("time")
@@ -231,6 +244,19 @@ mod tests {
             ping.validate().is_err(),
             "a ping cannot carry download URLs"
         );
+        let handoff = Request {
+            kind: "handoff".into(),
+            start: true,
+            expected_bytes: Some(128),
+            ..ping
+        };
+        assert!(handoff.validate().is_ok());
+        assert!(Request {
+            kind: "add".into(),
+            ..handoff
+        }
+        .validate()
+        .is_err());
         assert!(serde_json::from_str::<Request>(r#"{"version":1,"request_id":"a","urls":["https://example.com"],"start":false,"command":"calc"}"#).is_err());
     }
 }

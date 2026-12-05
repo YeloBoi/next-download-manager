@@ -7,6 +7,11 @@ application running on your computer.
   collect using **Find links on this page**. When you request link collection,
   the extension reads HTTP(S) link addresses on the active page. It does not
   read browser history, cookies, form values or passwords.
+- In Chromium browsers, **Download with NDM** opens the chosen link in a new
+  tab. The extension compares that tab's recent navigation with browser download
+  events to find the file after redirects. It keeps matching information in
+  browser session storage and sends the final file URL and size to the local app.
+  NDM checks that URL without using browser cookies.
 - Selected URLs, language and delivery state are saved in local browser
   extension storage. Use **Clear selection** in the popup to delete the current selection.
   After NDM acknowledges a send, those links are removed from the selection.

@@ -64,6 +64,7 @@ async fn automatic_registration_and_background_reconnection() {
             kind: "ping".into(),
             urls: vec![],
             start: false,
+            expected_bytes: None,
             created_at: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()

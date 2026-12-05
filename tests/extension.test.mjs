@@ -13,8 +13,7 @@ test('Firefox manifest uses module background scripts and a fixed native messagi
   assert.equal(firefox.browser_specific_settings.gecko.id,'ndm@yeloboi.github.io');
   assert.equal(firefox.background.service_worker,undefined);
   assert.equal(firefox.minimum_chrome_version,undefined);
-  assert.equal(firefox.version,chromium.version);
-  assert.deepEqual(firefox.permissions,chromium.permissions);
+  assert.deepEqual(chromium.permissions.filter(permission => !firefox.permissions.includes(permission)), ['downloads', 'webNavigation']);
   globalThis.browser={runtime:{firefox:true}};
   globalThis.chrome={runtime:{chromium:true}};
   assert.equal(extensionApi(),globalThis.browser);
@@ -32,7 +31,7 @@ test('extension only has persistent host access for its release feed',async()=>{
   const manifest=JSON.parse(await readFile(new URL('../extensions/chromium/manifest.json',import.meta.url)));
   assert.equal(manifest.manifest_version,3);
   assert.deepEqual(manifest.host_permissions,['https://github.com/*','https://release-assets.githubusercontent.com/*']);
-  for(const permission of ['cookies','history','downloads','webRequest'])assert.ok(!manifest.permissions.includes(permission));
+  for(const permission of ['cookies','history','webRequest'])assert.ok(!manifest.permissions.includes(permission));
 });
 
 test('persistent selection deduplicates canonical URLs and keeps explicit order',()=>{

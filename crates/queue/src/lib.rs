@@ -166,6 +166,17 @@ impl Manager {
             .await
             .map_err(|e| e.to_string())
     }
+    pub async fn verify_browser_file(
+        &self,
+        url: &str,
+        expected_bytes: Option<u64>,
+    ) -> Result<(), String> {
+        self.engine
+            .verify_browser_file(url, expected_bytes)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
     pub async fn usage(&self) -> Result<Vec<ndm_core::Usage>, String> {
         self.store
             .usage_since(Local::now().timestamp().div_euclid(3600) - 31 * 24)

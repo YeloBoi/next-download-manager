@@ -175,6 +175,46 @@ impl Engine {
         preview.directory = crate::suggested_directory(root, &preview.name);
         Ok(preview)
     }
+    pub async fn verify_browser_file(
+        &self,
+        source: &str,
+        expected_bytes: Option<u64>,
+    ) -> Result<()> {
+        let url = validate_url(source)?;
+        // HEAD checks that NDM can reach the resolved file without the browser's session.
+        let response = self
+            .client
+            .head(url)
+            .header(header::ACCEPT_ENCODING, "identity")
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .map_err(network)?;
+        if response.status() != StatusCode::OK {
+            return Err(Error::Http(response.status().as_u16()));
+        }
+        check_html(&response)?;
+        check_encoding(&response)?;
+        let size = response
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
+        let file_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.to_ascii_lowercase());
+        if file_type.as_deref().is_none_or(|value| {
+            value.starts_with("text/html") || value.starts_with("application/xhtml+xml")
+        }) || expected_bytes.is_some_and(|expected| size != Some(expected))
+        {
+            return Err(Error::Invalid(
+                "Could not verify that the final URL serves the browser's file.".into(),
+            ));
+        }
+        Ok(())
+    }
     pub fn work_root(&self) -> &Path {
         &self.work_root
     }

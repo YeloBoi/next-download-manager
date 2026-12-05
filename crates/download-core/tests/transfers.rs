@@ -43,6 +43,26 @@ async fn preview_reads_head_metadata_without_starting_a_job() {
     assert_eq!(server.requests.lock().unwrap().len(), 1);
     assert!(!dir.path().join("parts").exists());
 }
+#[tokio::test]
+async fn browser_handoff_requires_reachable_non_html_file_and_matching_size() {
+    let server = support::Server::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let size = server.data.len() as u64;
+    engine
+        .verify_browser_file(&server.url("range"), Some(size))
+        .await
+        .unwrap();
+    assert!(engine
+        .verify_browser_file(&server.url("range"), Some(size + 1))
+        .await
+        .is_err());
+    assert!(engine
+        .verify_browser_file(&server.url("html"), None)
+        .await
+        .is_err());
+    assert!(!dir.path().join("parts").exists());
+}
 async fn run(engine: &Engine, job: &Download) -> ndm_core::Result<(std::path::PathBuf, String)> {
     let (tx, mut rx) = mpsc::channel(128);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });

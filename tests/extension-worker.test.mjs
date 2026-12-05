@@ -45,3 +45,84 @@ for (const namespace of ['chrome','browser']) test(`${namespace} background seri
   background.connection.stop();
   delete globalThis[namespace];
 });
+
+import { createBrowserHandoff } from '../extensions/chromium/browser-handoff.js';
+
+function chromeDownloadFixture(deliver) {
+  const listeners = {};
+  const operations = [];
+  let saved = {};
+  const event = name => ({ addListener(listener) { listeners[name] = listener; } });
+  const api = {
+    storage: {
+      session: { get: async () => structuredClone(saved), set: async value => { saved = structuredClone(value); } },
+    },
+    webNavigation: {
+      onBeforeNavigate: event('navigate'),
+      onCommitted: event('commit'),
+      onErrorOccurred: event('abort'),
+    },
+    tabs: {
+      onRemoved: event('remove'),
+      create: async options => { operations.push(['create', options]); return { id: 20 }; },
+      update: async (id, options) => { operations.push(['update', id, options]); },
+    },
+    downloads: {
+      onDeterminingFilename: event('download'),
+      cancel: async id => { operations.push(['cancel', id]); },
+    },
+  };
+  const restart = () => createBrowserHandoff(api, async (...args) => {
+    operations.push(['send', ...args]);
+    return deliver(...args);
+  });
+  const open = restart();
+  const nav = (event, url, tabId = 20) => listeners[event]({ tabId, frameId: 0, url, error: 'net::ERR_ABORTED' });
+  const download = (url, finalUrl, extras) => new Promise(resolve => {
+    const result = listeners.download({ id: 31, url, finalUrl, totalBytes: 123, ...extras }, resolve);
+    if (result !== true) resolve();
+  });
+  return { open, nav, download, operations, restart };
+}
+
+test('Chrome follows a landing page and passes the actual redirected file to NDM', async () => {
+  const fixture = chromeDownloadFixture(async () => true);
+  const landing = 'https://portal.test/wait';
+  const link = 'https://portal.test/file';
+  const final = 'https://cdn.test/actual.zip?token=example';
+  await fixture.open(landing, 10);
+  fixture.nav('navigate', landing);
+  fixture.nav('commit', landing);
+  fixture.nav('navigate', link);
+  // A service worker restart retains enough information to finish the handoff.
+  await new Promise(resolve => setImmediate(resolve));
+  fixture.restart();
+  const completion = fixture.download(link, final, { referrer: landing });
+  fixture.nav('abort', final);
+  await completion;
+  assert.deepEqual(fixture.operations, [
+    ['create', { url: 'about:blank', openerTabId: 10 }],
+    ['update', 20, { url: landing }],
+    ['send', final, 123],
+    ['cancel', 31],
+  ]);
+  await fixture.download(link, final);
+  assert.equal(fixture.operations.length, 4, 'a menu click hands off at most one file');
+});
+
+test('Chrome keeps downloads when the desktop refuses the transfer or attribution is ambiguous', async () => {
+  const start = 'https://portal.test/';
+  const final = 'https://cdn.test/real.bin';
+  for (const mode of ['unrelated', 'ambiguous', 'rejected']) {
+    const fixture = chromeDownloadFixture(async () => false);
+    if (mode !== 'unrelated') {
+      await fixture.open(start);
+      fixture.nav('navigate', start);
+      if (mode === 'ambiguous') fixture.nav('navigate', start, 99);
+      fixture.nav('abort', final);
+    }
+    await fixture.download(start, final);
+    assert.equal(fixture.operations.some(([operation]) => operation === 'cancel'), false);
+    assert.equal(fixture.operations.some(([operation]) => operation === 'send'), mode === 'rejected');
+  }
+});

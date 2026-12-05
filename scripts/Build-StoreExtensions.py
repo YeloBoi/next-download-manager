@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent.parent
 SHARED = ROOT / "extensions" / "chromium"
 FILES = (
-    ["api.js", "background.js", "connection.js", "popup.css", "popup.html",
+    ["api.js", "background.js", "browser-handoff.js", "connection.js", "popup.css", "popup.html",
      "popup.js", "protocol.js", "selection.js", "updates.js"]
     + [f"icons/{size}.png" for size in (16, 32, 48, 128)]
     + [f"_locales/{locale}/messages.json" for locale in ("en", "fa")]

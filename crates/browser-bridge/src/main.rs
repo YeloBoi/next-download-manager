@@ -170,7 +170,7 @@ async fn forward(
     let path = directory.join(&id);
     // Launch the installed desktop executable or its enclosing macOS app bundle.
     // Pings do not start the application; only an explicit download request does.
-    let mut desktop = if request.kind == "add" {
+    let mut desktop = if request.kind != "ping" {
         let desktop = std::env::current_exe().map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
         let mut command = {

@@ -37,7 +37,16 @@ for automatic updates.
 
 ## Download a file
 
-Choose **Download with NDM** from a direct link's context menu. To collect links
+In Chrome or Edge, choose **Download with NDM** from a link's context menu.
+The extension opens the link in a new browser tab. Follow any download steps
+on the page. If the same tab starts an HTTP(S) download after redirects, the
+updated NDM desktop app checks the final file URL and can take over the transfer.
+Chrome keeps the download when the extension can't match it to that tab or NDM
+can't verify access to the file. Use **Send direct link to NDM** to bypass the
+browser step for a known direct file URL. In Firefox, **Download with NDM**
+continues to send direct links.
+
+To collect links
 first, choose **Add link to NDM selection**, paste links into the extension, or
 use **Find links on this page** on an ordinary webpage. Then choose **Download all**
 or **Add all to queue**. Downloading opens NDM or restores the existing window.
